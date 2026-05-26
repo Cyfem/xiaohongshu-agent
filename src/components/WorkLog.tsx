@@ -1,0 +1,175 @@
+import { useRef, useState } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { Bot, ImageIcon, Loader2, Send, User } from 'lucide-react'
+import { NoteCard } from '@/components/ResultsPanel'
+import type { TaskEvent, XhsNote } from '@/shared/types'
+
+interface WorkLogProps {
+  messages: TaskEvent[]
+  onImageClick: (url: string) => void
+  onNoteClick: (note: XhsNote) => void
+  onSend: (query: string) => Promise<void>
+}
+
+export function WorkLog({ messages, onImageClick, onNoteClick, onSend }: WorkLogProps) {
+  const [input, setInput] = useState('')
+  const [sending, setSending] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  async function submit() {
+    const query = input.trim()
+    if (!query || sending) return
+
+    setInput('')
+    setSending(true)
+    try {
+      await onSend(query)
+    } finally {
+      setSending(false)
+      textareaRef.current?.focus()
+    }
+  }
+
+  return (
+    <div className="flex h-full min-w-0 flex-col bg-background">
+      <header className="flex h-14 items-center justify-between border-b border-border bg-card/70 px-6">
+        <div>
+          <h1 className="text-sm font-bold">工作台</h1>
+          <p className="text-xs text-muted-foreground">小红书内容分析 · 实时进度</p>
+        </div>
+        <div className="flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1 text-xs font-medium text-brand">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
+          运行中
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+        <div className="mx-auto max-w-3xl space-y-6">
+          {messages.map((message, index) => (
+            <MessageBubble
+              key={`${message.taskId}-${index}`}
+              message={message}
+              onImageClick={onImageClick}
+              onNoteClick={onNoteClick}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="border-t border-border bg-card px-6 py-4">
+        <div className="mx-auto max-w-3xl">
+          <div className="relative rounded-2xl border border-border bg-background shadow-sm focus-within:ring-2 focus-within:ring-brand/35">
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault()
+                  void submit()
+                }
+              }}
+              placeholder="描述你的分析需求，例如：分析最近一个月「city walk」话题的热门趋势..."
+              rows={3}
+              className="block w-full resize-none rounded-2xl border-0 bg-transparent px-4 py-3 pr-14 text-sm leading-relaxed outline-none"
+            />
+            <button
+              className="absolute bottom-2 right-2 inline-flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-brand-foreground transition hover:bg-[#d92f60] disabled:opacity-50"
+              disabled={sending || !input.trim()}
+              onClick={() => void submit()}
+              aria-label="发送分析需求"
+            >
+              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </button>
+          </div>
+          <p className="mt-2 text-center text-xs text-muted-foreground">按 Enter 发送 · Shift + Enter 换行</p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MessageBubble({
+  message,
+  onImageClick,
+  onNoteClick,
+}: {
+  message: TaskEvent
+  onImageClick: (url: string) => void
+  onNoteClick: (note: XhsNote) => void
+}) {
+  const isUser = message.role === 'user'
+  const isSystem = message.role === 'system'
+
+  if (isSystem) {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-card/70 px-4 py-2 text-xs text-muted-foreground">
+        {message.status === 'running' ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+        ) : (
+          <ImageIcon className="h-3.5 w-3.5 text-accent" />
+        )}
+        <span className="min-w-0 flex-1">{message.text}</span>
+        <span className="shrink-0">{message.timestamp}</span>
+      </div>
+    )
+  }
+
+  return (
+    <div className={`flex gap-3 ${isUser ? 'flex-row-reverse' : ''}`}>
+      <div
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+          isUser ? 'bg-muted text-foreground' : 'bg-brand text-brand-foreground'
+        }`}
+      >
+        {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+      </div>
+      <div className={`min-w-0 flex-1 space-y-2 ${isUser ? 'flex flex-col items-end' : ''}`}>
+        {message.text && (
+          <div
+            className={`inline-block max-w-full whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+              isUser ? 'bg-brand text-brand-foreground' : 'bg-muted'
+            }`}
+          >
+            {message.text}
+          </div>
+        )}
+        {message.markdown && (
+          <div className="prose-chat rounded-2xl bg-muted px-4 py-3 text-sm leading-relaxed">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.markdown}</ReactMarkdown>
+          </div>
+        )}
+        {message.html && (
+          <div className="overflow-hidden rounded-2xl" dangerouslySetInnerHTML={{ __html: message.html }} />
+        )}
+        {message.images?.length ? (
+          <div className="flex flex-wrap gap-2">
+            {message.images.map((image) => (
+              <button
+                key={image.url}
+                onClick={() => onImageClick(image.url)}
+                className="group overflow-hidden rounded-lg border border-border bg-muted transition hover:ring-2 hover:ring-brand/50"
+                style={{ width: 138, height: 178 }}
+              >
+                <img
+                  src={image.url}
+                  alt={image.alt ?? ''}
+                  className="h-full w-full object-cover transition group-hover:scale-105"
+                />
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {message.notes?.length ? (
+          <div className="grid max-w-md grid-cols-2 gap-3">
+            {message.notes.map((note) => (
+              <NoteCard key={note.id} note={note} onClick={() => onNoteClick(note)} />
+            ))}
+          </div>
+        ) : null}
+        <div className="text-[10px] text-muted-foreground">{message.timestamp}</div>
+      </div>
+    </div>
+  )
+}
