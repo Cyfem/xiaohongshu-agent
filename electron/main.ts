@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { DEFAULT_AGENT_CONFIG, type AgentConfig, type AnalysisRequest } from '../src/shared/types'
+import { DEFAULT_AGENT_CONFIG, type AgentConfig, type AnalysisRequest, type SaveConfigResult } from '../src/shared/types'
 import { WorkspaceService, type SecretCodec } from './workspace-service.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -23,14 +23,26 @@ let mainWindow: BrowserWindow | null = null
 let workspaceService: WorkspaceService | undefined
 let memoryApiKey = ''
 
+function isSafeStorageAvailable(): boolean {
+  try {
+    return safeStorage.isEncryptionAvailable()
+  } catch {
+    return false
+  }
+}
+
 const secretCodec: SecretCodec = {
-  available: () => safeStorage.isEncryptionAvailable(),
+  available: isSafeStorageAvailable,
   encrypt(value) {
-    if (!value || !safeStorage.isEncryptionAvailable()) return undefined
-    return safeStorage.encryptString(value).toString('base64')
+    if (!value || !isSafeStorageAvailable()) return undefined
+    try {
+      return safeStorage.encryptString(value).toString('base64')
+    } catch {
+      return undefined
+    }
   },
   decrypt(value) {
-    if (!value || !safeStorage.isEncryptionAvailable()) return undefined
+    if (!value || !isSafeStorageAvailable()) return undefined
     try {
       return safeStorage.decryptString(Buffer.from(value, 'base64'))
     } catch {
@@ -84,10 +96,14 @@ async function loadConfig(): Promise<AgentConfig> {
   }
 }
 
-async function saveConfig(config: AgentConfig): Promise<void> {
+async function saveConfig(config: AgentConfig): Promise<SaveConfigResult> {
   const normalized = normalizeConfig(config)
   memoryApiKey = normalized.apiKey
   const encryptedApiKey = secretCodec.encrypt(normalized.apiKey)
+  const warnings =
+    normalized.apiKey.trim() && !encryptedApiKey
+      ? ['API Key 本次进程可用，但无法通过 Electron safeStorage 加密保存；重启后需要重新配置 API Key。']
+      : []
   const persisted: PersistedConfig = {
     baseUrl: normalized.baseUrl,
     model: normalized.model,
@@ -102,6 +118,7 @@ async function saveConfig(config: AgentConfig): Promise<void> {
   await mkdir(path.dirname(targetPath), { recursive: true })
   await writeFile(temporaryPath, `${JSON.stringify(persisted, null, 2)}\n`, 'utf8')
   await rename(temporaryPath, targetPath)
+  return { warnings }
 }
 
 function createWindow() {
@@ -141,18 +158,20 @@ ipcMain.handle('config:save', async (_event, config: AgentConfig) => {
   if (requireWorkspaceService().isConfigLocked()) {
     throw new Error('任务执行或排队期间不能修改模型配置。')
   }
-  await saveConfig(config)
+  return saveConfig(config)
 })
 ipcMain.handle('workspace:get', () => requireWorkspaceService().getSnapshot())
 ipcMain.handle('analysis:enqueue', async (_event, request: AnalysisRequest) => {
   const service = requireWorkspaceService()
+  let warnings: string[] = []
   if (!service.isConfigLocked()) {
-    await saveConfig(request.config)
+    const result = await saveConfig(request.config)
+    warnings = result.warnings
   }
   return service.enqueueAnalysis({
     ...request,
     config: normalizeConfig(request.config),
-  })
+  }, warnings)
 })
 
 app.on('window-all-closed', () => {

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { OpenAIChatModel, type OpenAIChatContext } from '@ruixutong.manee/agent-framework'
 import type { Cookie } from 'playwright'
-import type { AgentConfig, AnalysisRequest, QueuedTaskState, TaskEvent, WorkspaceState } from '../src/shared/types'
+import type { AgentConfig, AnalysisRequest, QueuedTaskState, TaskEvent, TaskEventPatch, WorkspaceState } from '../src/shared/types'
 import {
   XiaohongshuAgent,
   cloneWorkingState,
@@ -22,6 +22,17 @@ export interface SecretCodec {
 
 interface PersistedConfigSnapshot extends Omit<AgentConfig, 'apiKey'> {
   encryptedApiKey?: string
+}
+
+interface PersistedConfigSnapshotResult {
+  config: PersistedConfigSnapshot
+  warnings: string[]
+}
+
+interface PersistedCookieSnapshotResult {
+  encryptedXhsCookies?: string
+  shouldClear: boolean
+  shouldWarn: boolean
 }
 
 interface PersistedQueuedRequest {
@@ -92,14 +103,7 @@ export class WorkspaceService {
     )
 
     if (state.runtime.activeRequest) {
-      state.runtime.interruptedTimeline = state.runtime.interruptedTimeline.map((event) =>
-        event.xhsLoginQr
-          ? {
-              ...event,
-              xhsLoginQr: { ...event.xhsLoginQr, status: 'expired' },
-            }
-          : event,
-      )
+      service.#expirePendingLoginQrEvents()
       service.#appendRuntimeEvent(
         state.runtime.activeRequest.taskId,
         'system',
@@ -131,13 +135,16 @@ export class WorkspaceService {
     }
   }
 
-  async enqueueAnalysis(request: AnalysisRequest): Promise<{ taskId: string }> {
+  async enqueueAnalysis(request: AnalysisRequest, warnings: string[] = []): Promise<{ taskId: string }> {
     const query = request.query.trim()
     if (!query) throw new Error('请输入分析需求。')
 
     const taskId = randomUUID()
     const inherited = this.#state.runtime.activeRequest ?? this.#state.runtime.queuedRequests[0]
-    const config = inherited?.config ?? persistConfigSnapshot(request.config, this.#secrets)
+    const snapshot = inherited
+      ? { config: inherited.config, warnings: [] }
+      : persistConfigSnapshot(request.config, this.#secrets)
+    const config = snapshot.config
     const queued: PersistedQueuedRequest = {
       taskId,
       query,
@@ -154,6 +161,9 @@ export class WorkspaceService {
 
     this.#state.runtime.queuedRequests.push(queued)
     this.#appendRuntimeEvent(taskId, 'user', query, 'queued')
+    for (const warning of uniqueWarnings([...warnings, ...snapshot.warnings])) {
+      this.#appendRuntimeEvent(taskId, 'system', warning, 'warning')
+    }
     await this.#save()
     this.#notify()
     void this.#drainQueue()
@@ -228,12 +238,23 @@ export class WorkspaceService {
           void this.#save()
           this.#notify()
         },
+        patchEvent: (eventId, patch) => {
+          this.#patchRuntimeEvent(eventId, patch)
+          void this.#save()
+          this.#notify()
+        },
+        expirePendingLoginQrEvents: () => {
+          this.#expirePendingLoginQrEvents()
+          void this.#save()
+          this.#notify()
+        },
         onWorkingStateChanged: () => this.#notify(),
         persistCookies: (cookies) => this.#persistCookies(cookies, request.taskId),
       })
 
       agent.init()
       await agent.agent(request.query)
+      this.#expirePendingLoginQrEvents()
 
       this.#state.committed = {
         timeline: [...this.#state.committed.timeline, ...this.#state.runtime.interruptedTimeline],
@@ -276,16 +297,20 @@ export class WorkspaceService {
       return
     }
 
-    const encrypted = this.#secrets.encrypt(JSON.stringify(cookies))
-    if (encrypted) {
-      this.#state.encryptedXhsCookies = encrypted
-    } else if (!this.#reportedUnsafeStorage) {
+    const persistence = persistCookieSnapshot(cookies, this.#secrets)
+    if (persistence.shouldClear) {
+      delete this.#state.encryptedXhsCookies
+    }
+    if (persistence.encryptedXhsCookies) {
+      this.#state.encryptedXhsCookies = persistence.encryptedXhsCookies
+    }
+    if (persistence.shouldWarn && !this.#reportedUnsafeStorage) {
       this.#reportedUnsafeStorage = true
       this.#appendRuntimeEvent(
         taskId,
         'system',
         '系统安全存储不可用：本次会话可继续使用，但重启后需要重新登录小红书。',
-        'done',
+        'warning',
       )
     }
     await this.#save()
@@ -327,6 +352,15 @@ export class WorkspaceService {
       status,
       timestamp: formatTimestamp(),
     })
+  }
+
+  #patchRuntimeEvent(eventId: string, patch: TaskEventPatch): void {
+    this.#state.runtime.interruptedTimeline = patchTaskEvents(this.#state.runtime.interruptedTimeline, eventId, patch)
+  }
+
+  #expirePendingLoginQrEvents(): void {
+    this.#state.committed.timeline = expirePendingLoginQrEvents(this.#state.committed.timeline)
+    this.#state.runtime.interruptedTimeline = expirePendingLoginQrEvents(this.#state.runtime.interruptedTimeline)
   }
 
   #notify(): void {
@@ -375,13 +409,70 @@ async function writeState(statePath: string, state: PersistedWorkspaceStateV1): 
   await rename(temporaryPath, statePath)
 }
 
-function persistConfigSnapshot(config: AgentConfig, secrets: SecretCodec): PersistedConfigSnapshot {
+export function persistConfigSnapshot(config: AgentConfig, secrets: SecretCodec): PersistedConfigSnapshotResult {
   const { apiKey, ...rest } = config
   const encryptedApiKey = apiKey.trim() ? secrets.encrypt(apiKey.trim()) : undefined
+  const warnings =
+    apiKey.trim() && !encryptedApiKey
+      ? ['API Key 本次进程可用，但无法通过 Electron safeStorage 加密保存；重启后需要重新配置 API Key。']
+      : []
   return {
-    ...rest,
-    ...(encryptedApiKey ? { encryptedApiKey } : {}),
+    config: {
+      ...rest,
+      ...(encryptedApiKey ? { encryptedApiKey } : {}),
+    },
+    warnings,
   }
+}
+
+export function persistCookieSnapshot(cookies: Cookie[], secrets: SecretCodec): PersistedCookieSnapshotResult {
+  if (cookies.length === 0) {
+    return { shouldClear: true, shouldWarn: false }
+  }
+
+  const encryptedXhsCookies = secrets.encrypt(JSON.stringify(cookies))
+  return encryptedXhsCookies
+    ? { encryptedXhsCookies, shouldClear: false, shouldWarn: false }
+    : { shouldClear: true, shouldWarn: true }
+}
+
+function uniqueWarnings(warnings: string[]): string[] {
+  return [...new Set(warnings.filter(Boolean))]
+}
+
+export function patchTaskEvents(events: TaskEvent[], eventId: string, patch: TaskEventPatch): TaskEvent[] {
+  return events.map((event) =>
+    event.eventId === eventId
+      ? {
+          ...event,
+          ...patch,
+          xhsLoginQr:
+            event.xhsLoginQr || patch.xhsLoginQr
+              ? ({
+                  ...event.xhsLoginQr,
+                  ...patch.xhsLoginQr,
+                } as TaskEvent['xhsLoginQr'])
+              : undefined,
+        }
+      : event,
+  )
+}
+
+export function expirePendingLoginQrEvents(events: TaskEvent[]): TaskEvent[] {
+  return events.map((event) => {
+    if (!event.xhsLoginQr || !['waiting', 'scanned'].includes(event.xhsLoginQr.status)) {
+      return event
+    }
+
+    return {
+      ...event,
+      xhsLoginQr: {
+        ...event.xhsLoginQr,
+        status: 'expired',
+        description: '该二维码已失效，如需登录请重新获取二维码。',
+      },
+    }
+  })
 }
 
 function readCookies(encrypted: string | undefined, secrets: SecretCodec): Cookie[] {

@@ -27,19 +27,31 @@ export default function App() {
   async function handleSaveConfig() {
     setSavingConfig(true)
     try {
-      await api.saveConfig(config)
+      const result = await api.saveConfig(config)
+      const timestamp = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
       setWorkspace((current) => ({
         ...current,
         messages: [
           ...current.messages,
-        {
-          eventId: crypto.randomUUID(),
-          taskId: 'config',
-          role: 'system',
-          text: '配置已保存。API Key 会优先使用 Electron safeStorage 加密保存。',
-          status: 'done',
-          timestamp: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
-        },
+          ...(result.warnings.length
+            ? result.warnings.map((warning) => ({
+                eventId: crypto.randomUUID(),
+                taskId: 'config',
+                role: 'system' as const,
+                text: warning,
+                status: 'warning' as const,
+                timestamp,
+              }))
+            : [
+                {
+                  eventId: crypto.randomUUID(),
+                  taskId: 'config',
+                  role: 'system' as const,
+                  text: '配置已保存。API Key 会优先使用 Electron safeStorage 加密保存。',
+                  status: 'done' as const,
+                  timestamp,
+                },
+              ]),
         ],
       }))
     } finally {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Bot, Clock3, ImageIcon, Loader2, QrCode, Send, ShieldCheck, User } from 'lucide-react'
+import { AlertTriangle, Bot, CheckCircle2, Clock3, ImageIcon, Loader2, QrCode, Send, ShieldCheck, User } from 'lucide-react'
 import { NoteCard } from '@/components/ResultsPanel'
 import type { TaskEvent, XhsLoginQrCode, XhsNote } from '@/shared/types'
 
@@ -114,10 +114,21 @@ function MessageBubble({
   const isSystem = message.role === 'system'
 
   if (isSystem) {
+    const isWarning = message.status === 'warning'
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-card/70 px-4 py-2 text-xs text-muted-foreground">
+      <div
+        className={`flex items-center gap-2 rounded-lg border border-dashed px-4 py-2 text-xs ${
+          isWarning
+            ? 'border-[#f1c36d] bg-[#fff7e6] text-[#8a5a00]'
+            : 'border-border bg-card/70 text-muted-foreground'
+        }`}
+      >
         {message.status === 'running' || message.status === 'retrying' ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+        ) : isWarning ? (
+          <AlertTriangle className="h-3.5 w-3.5 text-[#ad7a00]" />
+        ) : message.status === 'done' ? (
+          <CheckCircle2 className="h-3.5 w-3.5 text-[#148052]" />
         ) : (
           <ImageIcon className="h-3.5 w-3.5 text-accent" />
         )}

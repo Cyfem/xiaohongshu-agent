@@ -31,6 +31,7 @@ function createBrowserFallbackApi(): XhsAgentApi {
     },
     async saveConfig(config) {
       browserConfig = config
+      return { warnings: [] }
     },
     async getWorkspaceState() {
       return browserState

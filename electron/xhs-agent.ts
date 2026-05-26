@@ -7,7 +7,7 @@ import {
 } from '@ruixutong.manee/agent-framework'
 import { z } from 'zod'
 import type { Cookie } from 'playwright'
-import type { TaskEvent, WorkImage, XhsComment, XhsNote } from '../src/shared/types'
+import type { TaskEvent, TaskEventPatch, WorkImage, XhsComment, XhsLoginQrCode, XhsNote } from '../src/shared/types'
 import { XhsTool, type Feed, type FeedDetailResponse, type UserProfileResponse } from './xhs-sdk/index.js'
 
 export interface CandidateNote extends XhsNote {
@@ -36,6 +36,8 @@ interface XiaohongshuAgentOptions extends AgentOptions<OpenAIChatProtocol> {
   maxNotes: number
   workingState: AgentWorkingState
   emit: (event: TaskEvent) => void
+  patchEvent: (eventId: string, patch: TaskEventPatch) => void
+  expirePendingLoginQrEvents: () => void
   onWorkingStateChanged: () => void
   persistCookies: (cookies: Cookie[]) => Promise<void>
 }
@@ -82,8 +84,11 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
   #taskId: string
   #maxNotes: number
   #emit: XiaohongshuAgentOptions['emit']
+  #patchEvent: XiaohongshuAgentOptions['patchEvent']
+  #expirePendingLoginQrEvents: XiaohongshuAgentOptions['expirePendingLoginQrEvents']
   #onWorkingStateChanged: XiaohongshuAgentOptions['onWorkingStateChanged']
   #persistCookies: XiaohongshuAgentOptions['persistCookies']
+  #latestLoginQrEvent: TaskEvent | undefined
 
   constructor(options: XiaohongshuAgentOptions) {
     const {
@@ -92,6 +97,8 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
       maxNotes,
       workingState,
       emit,
+      patchEvent,
+      expirePendingLoginQrEvents,
       onWorkingStateChanged,
       persistCookies,
       ...agentOptions
@@ -103,6 +110,8 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     this.#maxNotes = maxNotes
     this.workingState = workingState
     this.#emit = emit
+    this.#patchEvent = patchEvent
+    this.#expirePendingLoginQrEvents = expirePendingLoginQrEvents
     this.#onWorkingStateChanged = onWorkingStateChanged
     this.#persistCookies = persistCookies
     this.#wireEvents()
@@ -120,13 +129,16 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     const result = await this.#callXhs(() => this.#xhsTool.login({ timeoutMs: timeoutSeconds * 1000 }))
 
     if (result.isLoggedIn) {
+      this.#patchLatestLoginQr('confirmed')
       return {
         isLoggedIn: true,
         username: result.username,
       }
     }
 
-    this.#emitEvent({
+    this.#patchLatestLoginQr('expired')
+    this.#expirePendingLoginQrEvents()
+    this.#latestLoginQrEvent = this.#emitEvent({
       role: 'assistant',
       text: '请使用小红书 App 扫描二维码完成登录。',
       xhsLoginQr: {
@@ -153,6 +165,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
   })
   async #waitForLogin(): Promise<Record<string, unknown>> {
     const status = await this.#callXhs(() => this.#xhsTool.waitForLogin())
+    this.#patchLatestLoginQr(status.is_logged_in ? 'confirmed' : 'expired')
 
     this.#emitEvent({
       role: 'system',
@@ -395,13 +408,11 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     const stored = feeds.slice(0, this.#maxNotes).flatMap((feed) => {
       const candidate = candidateFromFeed(feed)
       if (!candidate) return []
-      this.workingState.candidateNotes[candidate.id] = {
-        ...this.workingState.candidateNotes[candidate.id],
-        ...candidate,
-      }
-      const coverImage = coverCandidate(candidate)
+      const merged = mergeCandidateSummary(this.workingState.candidateNotes[candidate.id], candidate)
+      this.workingState.candidateNotes[candidate.id] = merged
+      const coverImage = coverCandidate(merged)
       if (coverImage) this.workingState.candidateImages[coverImage.id] = coverImage
-      return [noteSummary(this.workingState.candidateNotes[candidate.id])]
+      return [noteSummary(merged)]
     })
     this.#onWorkingStateChanged()
     return { count: stored.length, notes: stored }
@@ -435,13 +446,41 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
-  #emitEvent(event: Omit<TaskEvent, 'eventId' | 'taskId' | 'timestamp'>): void {
-    this.#emit({
+  #patchLatestLoginQr(status: XhsLoginQrCode['status']): void {
+    const event = this.#latestLoginQrEvent
+    if (!event?.xhsLoginQr) return
+    if (!['waiting', 'scanned'].includes(event.xhsLoginQr.status)) {
+      this.#latestLoginQrEvent = undefined
+      return
+    }
+    if (event.xhsLoginQr.status === status) return
+
+    const xhsLoginQr: XhsLoginQrCode = {
+      ...event.xhsLoginQr,
+      status,
+      description:
+        status === 'confirmed'
+          ? '登录已完成，可以继续处理任务。'
+          : status === 'expired'
+            ? '该二维码已失效，如需登录请重新获取二维码。'
+            : event.xhsLoginQr.description,
+    }
+    event.xhsLoginQr = xhsLoginQr
+    this.#patchEvent(event.eventId, { xhsLoginQr })
+    if (status === 'confirmed' || status === 'expired') {
+      this.#latestLoginQrEvent = undefined
+    }
+  }
+
+  #emitEvent(event: Omit<TaskEvent, 'eventId' | 'taskId' | 'timestamp'>): TaskEvent {
+    const taskEvent = {
       ...event,
       eventId: crypto.randomUUID(),
       taskId: this.#taskId,
       timestamp: formatTimestamp(),
-    })
+    }
+    this.#emit(taskEvent)
+    return taskEvent
   }
 }
 
@@ -490,6 +529,17 @@ function candidateFromFeed(feed: Feed): CandidateNote | undefined {
     images: [],
     commentList: [],
     detailLoaded: false,
+  }
+}
+
+export function mergeCandidateSummary(existing: CandidateNote | undefined, incoming: CandidateNote): CandidateNote {
+  if (!existing?.detailLoaded) return incoming
+  return {
+    ...incoming,
+    content: existing.content,
+    images: existing.images,
+    commentList: existing.commentList,
+    detailLoaded: existing.detailLoaded,
   }
 }
 

@@ -48,7 +48,7 @@ export interface XhsNote {
   detailLoaded: boolean
 }
 
-export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'interrupted' | 'retrying'
+export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'interrupted' | 'retrying' | 'warning'
 
 export interface TaskEvent {
   eventId: string
@@ -63,6 +63,10 @@ export interface TaskEvent {
   toolName?: string
   status: TaskStatus
   timestamp: string
+}
+
+export type TaskEventPatch = Partial<Omit<TaskEvent, 'eventId' | 'taskId' | 'timestamp' | 'xhsLoginQr'>> & {
+  xhsLoginQr?: Partial<XhsLoginQrCode>
 }
 
 export interface QueuedTaskState {
@@ -81,9 +85,13 @@ export interface WorkspaceState {
   configLocked: boolean
 }
 
+export interface SaveConfigResult {
+  warnings: string[]
+}
+
 export interface XhsAgentApi {
   getConfig: () => Promise<AgentConfig>
-  saveConfig: (config: AgentConfig) => Promise<void>
+  saveConfig: (config: AgentConfig) => Promise<SaveConfigResult>
   getWorkspaceState: () => Promise<WorkspaceState>
   enqueueAnalysis: (request: AnalysisRequest) => Promise<{ taskId: string }>
   onWorkspaceState: (listener: (state: WorkspaceState) => void) => () => void

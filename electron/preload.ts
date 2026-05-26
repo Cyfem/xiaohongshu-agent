@@ -1,12 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AgentConfig, AnalysisRequest, WorkspaceState, XhsAgentApi } from '../src/shared/types'
+import type { AgentConfig, AnalysisRequest, SaveConfigResult, WorkspaceState, XhsAgentApi } from '../src/shared/types'
 
 const api: XhsAgentApi = {
   getConfig() {
     return ipcRenderer.invoke('config:get') as Promise<AgentConfig>
   },
   saveConfig(config: AgentConfig) {
-    return ipcRenderer.invoke('config:save', config) as Promise<void>
+    return ipcRenderer.invoke('config:save', config) as Promise<SaveConfigResult>
   },
   getWorkspaceState() {
     return ipcRenderer.invoke('workspace:get') as Promise<WorkspaceState>
