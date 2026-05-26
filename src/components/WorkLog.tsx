@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Bot, ImageIcon, Loader2, Send, User } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
+import { Bot, Clock3, ImageIcon, Loader2, QrCode, Send, ShieldCheck, User } from 'lucide-react'
 import { NoteCard } from '@/components/ResultsPanel'
-import type { TaskEvent, XhsNote } from '@/shared/types'
+import type { TaskEvent, XhsLoginQrCode, XhsNote } from '@/shared/types'
 
 interface WorkLogProps {
   messages: TaskEvent[]
@@ -15,7 +16,15 @@ interface WorkLogProps {
 export function WorkLog({ messages, onImageClick, onNoteClick, onSend }: WorkLogProps) {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
+  const [followNewMessages, setFollowNewMessages] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const messagesEndRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (followNewMessages) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    }
+  }, [followNewMessages, messages])
 
   async function submit() {
     const query = input.trim()
@@ -23,6 +32,7 @@ export function WorkLog({ messages, onImageClick, onNoteClick, onSend }: WorkLog
 
     setInput('')
     setSending(true)
+    setFollowNewMessages(true)
     try {
       await onSend(query)
     } finally {
@@ -54,6 +64,7 @@ export function WorkLog({ messages, onImageClick, onNoteClick, onSend }: WorkLog
               onNoteClick={onNoteClick}
             />
           ))}
+          <div ref={messagesEndRef} />
         </div>
       </div>
 
@@ -168,7 +179,54 @@ function MessageBubble({
             ))}
           </div>
         ) : null}
+        {message.xhsLoginQr ? <LoginQrCard qrCode={message.xhsLoginQr} /> : null}
         <div className="text-[10px] text-muted-foreground">{message.timestamp}</div>
+      </div>
+    </div>
+  )
+}
+
+function LoginQrCard({ qrCode }: { qrCode: XhsLoginQrCode }) {
+  const statuses = {
+    waiting: { label: '等待扫码', className: 'bg-brand-soft text-brand' },
+    scanned: { label: '已扫码，请确认', className: 'bg-[#eaf4ff] text-[#2665b5]' },
+    confirmed: { label: '登录成功', className: 'bg-[#e8f7f1] text-[#148052]' },
+    expired: { label: '二维码已失效', className: 'bg-muted text-muted-foreground' },
+  } as const
+  const currentStatus = statuses[qrCode.status]
+
+  return (
+    <div className="w-[292px] overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div className="flex items-start gap-3 border-b border-border px-4 py-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+          <QrCode className="h-4.5 w-4.5" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">{qrCode.title ?? '扫码登录小红书'}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            {qrCode.description ?? '使用小红书 App 扫描二维码'}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-col items-center px-4 pb-4 pt-4">
+        <div className="rounded-lg border border-border bg-white p-2">
+          <QRCodeSVG value={qrCode.value} size={164} bgColor="#ffffff" fgColor="#111827" level="M" />
+        </div>
+        <div className="mt-3 flex items-center gap-2 text-xs">
+          <span className={`rounded-full px-2.5 py-1 font-medium ${currentStatus.className}`}>{currentStatus.label}</span>
+          {qrCode.expiresInSeconds ? (
+            <span className="flex items-center gap-1 text-muted-foreground">
+              <Clock3 className="h-3 w-3" />
+              {qrCode.expiresInSeconds} 秒有效
+            </span>
+          ) : null}
+        </div>
+        {qrCode.isDemo ? (
+          <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-muted px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            当前为演示二维码，接入登录服务后将展示可用登录码。
+          </p>
+        ) : null}
       </div>
     </div>
   )

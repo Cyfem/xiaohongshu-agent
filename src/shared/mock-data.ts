@@ -146,8 +146,36 @@ export const INITIAL_TASK_EVENTS: TaskEvent[] = [
   },
 ]
 
+function createLoginTimeline(): Omit<TaskEvent, 'taskId' | 'timestamp'>[] {
+  return [
+    {
+      role: 'assistant',
+      text: '开始采集前需要登录小红书账号，请使用小红书 App 扫描下方二维码。',
+      xhsLoginQr: {
+        value: 'https://www.xiaohongshu.com/?source=xhs-insight-buddy-demo-login',
+        status: 'waiting',
+        title: '扫码登录小红书',
+        description: '打开小红书 App，使用扫一扫完成授权',
+        expiresInSeconds: 120,
+        isDemo: true,
+      },
+      status: 'running',
+    },
+    {
+      role: 'system',
+      text: '当前为界面演示二维码；接入真实登录服务后，这里会同步扫码与登录状态。',
+      status: 'done',
+    },
+  ]
+}
+
 export function createTaskTimeline(query: string, maxNotes: number): Omit<TaskEvent, 'taskId' | 'timestamp'>[] {
   const normalizedQuery = query.trim() || '小红书热门话题'
+
+  if (/登录|扫码|授权/.test(normalizedQuery)) {
+    return createLoginTimeline()
+  }
+
   const count = Math.min(Math.max(maxNotes, 1), MOCK_NOTES.length)
   const notes = MOCK_NOTES.slice(0, count)
   const images = MOCK_IMAGES.slice(0, Math.min(8, count * 2))

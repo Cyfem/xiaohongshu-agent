@@ -17,6 +17,17 @@ export interface WorkImage {
   alt?: string
 }
 
+export type XhsLoginQrStatus = 'waiting' | 'scanned' | 'confirmed' | 'expired'
+
+export interface XhsLoginQrCode {
+  value: string
+  status: XhsLoginQrStatus
+  title?: string
+  description?: string
+  expiresInSeconds?: number
+  isDemo?: boolean
+}
+
 export interface XhsComment {
   user: string
   text: string
@@ -44,6 +55,7 @@ export interface TaskEvent {
   html?: string
   images?: WorkImage[]
   notes?: XhsNote[]
+  xhsLoginQr?: XhsLoginQrCode
   status: 'running' | 'done'
   timestamp: string
 }
