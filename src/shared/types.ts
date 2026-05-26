@@ -1,7 +1,7 @@
 export interface AgentConfig {
   apiKey: string
   baseUrl: string
-  model: 'deepseek-chat' | 'deepseek-reasoner'
+  model: string
   temperature: number
   maxNotes: number
   systemPrompt: string
@@ -13,6 +13,7 @@ export interface AnalysisRequest {
 }
 
 export interface WorkImage {
+  id: string
   url: string
   alt?: string
 }
@@ -20,12 +21,11 @@ export interface WorkImage {
 export type XhsLoginQrStatus = 'waiting' | 'scanned' | 'confirmed' | 'expired'
 
 export interface XhsLoginQrCode {
-  value: string
+  imageSrc: string
   status: XhsLoginQrStatus
   title?: string
   description?: string
   expiresInSeconds?: number
-  isDemo?: boolean
 }
 
 export interface XhsComment {
@@ -45,9 +45,13 @@ export interface XhsNote {
   content: string
   images: string[]
   commentList: XhsComment[]
+  detailLoaded: boolean
 }
 
+export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'interrupted' | 'retrying'
+
 export interface TaskEvent {
+  eventId: string
   taskId: string
   role: 'user' | 'assistant' | 'system'
   text?: string
@@ -56,22 +60,50 @@ export interface TaskEvent {
   images?: WorkImage[]
   notes?: XhsNote[]
   xhsLoginQr?: XhsLoginQrCode
-  status: 'running' | 'done'
+  toolName?: string
+  status: TaskStatus
   timestamp: string
+}
+
+export interface QueuedTaskState {
+  taskId: string
+  query: string
+  status: 'queued' | 'running' | 'retrying'
+  createdAt: string
+}
+
+export interface WorkspaceState {
+  messages: TaskEvent[]
+  notes: XhsNote[]
+  images: WorkImage[]
+  queue: QueuedTaskState[]
+  isRunning: boolean
+  configLocked: boolean
 }
 
 export interface XhsAgentApi {
   getConfig: () => Promise<AgentConfig>
   saveConfig: (config: AgentConfig) => Promise<void>
-  startAnalysis: (request: AnalysisRequest) => Promise<{ taskId: string }>
-  onTaskEvent: (listener: (event: TaskEvent) => void) => () => void
+  getWorkspaceState: () => Promise<WorkspaceState>
+  enqueueAnalysis: (request: AnalysisRequest) => Promise<{ taskId: string }>
+  onWorkspaceState: (listener: (state: WorkspaceState) => void) => () => void
 }
 
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   apiKey: '',
-  baseUrl: 'https://api.deepseek.com/v1',
-  model: 'deepseek-chat',
+  baseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3',
+  model: 'doubao-seed-2-0-pro-260215',
   temperature: 0.7,
   maxNotes: 20,
-  systemPrompt: '你是一个小红书内容分析助手...',
+  systemPrompt:
+    '你是一个小红书内容分析助手。需要事实时先使用小红书工具，选择适合展示给用户的笔记和图片后调用 update-results。',
+}
+
+export const EMPTY_WORKSPACE_STATE: WorkspaceState = {
+  messages: [],
+  notes: [],
+  images: [],
+  queue: [],
+  isRunning: false,
+  configLocked: false,
 }

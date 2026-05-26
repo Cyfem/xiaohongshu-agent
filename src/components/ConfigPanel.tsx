@@ -1,12 +1,12 @@
-import * as Select from '@radix-ui/react-select'
 import * as Slider from '@radix-ui/react-slider'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, KeyRound, Settings2, Sparkles } from 'lucide-react'
+import { ChevronLeft, ChevronRight, KeyRound, Settings2, Sparkles } from 'lucide-react'
 import type { AgentConfig } from '@/shared/types'
 
 interface ConfigPanelProps {
   collapsed: boolean
   config: AgentConfig
   saving: boolean
+  locked: boolean
   onChange: (config: AgentConfig) => void
   onSave: () => void
   onToggle: () => void
@@ -22,7 +22,7 @@ function updateConfig(config: AgentConfig, patch: Partial<AgentConfig>) {
   }
 }
 
-export function ConfigPanel({ collapsed, config, saving, onChange, onSave, onToggle }: ConfigPanelProps) {
+export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSave, onToggle }: ConfigPanelProps) {
   return (
     <aside
       className={`relative flex h-full shrink-0 flex-col border-r border-border bg-sidebar transition-all duration-300 ${
@@ -45,7 +45,7 @@ export function ConfigPanel({ collapsed, config, saving, onChange, onSave, onTog
 
       {collapsed ? (
         <div className="flex flex-col items-center gap-3 py-4">
-          <button className={iconButton} aria-label="DeepSeek 配置">
+          <button className={iconButton} aria-label="方舟 Coding Plan 配置">
             <KeyRound className="h-4 w-4" />
           </button>
           <button className={iconButton} aria-label="爬虫参数">
@@ -57,14 +57,15 @@ export function ConfigPanel({ collapsed, config, saving, onChange, onSave, onTog
           <section className="space-y-3">
             <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               <KeyRound className="h-3.5 w-3.5" />
-              DeepSeek 配置
+              方舟 Coding Plan 配置
             </div>
             <Field label="API Key">
               <input
                 className="field"
                 type="password"
                 value={config.apiKey}
-                placeholder="sk-..."
+                placeholder="方舟 API Key"
+                disabled={locked}
                 onChange={(event) => onChange(updateConfig(config, { apiKey: event.target.value }))}
               />
             </Field>
@@ -72,40 +73,20 @@ export function ConfigPanel({ collapsed, config, saving, onChange, onSave, onTog
               <input
                 className="field"
                 value={config.baseUrl}
-                placeholder="https://api.deepseek.com/v1"
+                placeholder="https://ark.cn-beijing.volces.com/api/coding/v3"
+                disabled={locked}
                 onChange={(event) => onChange(updateConfig(config, { baseUrl: event.target.value }))}
               />
             </Field>
             <Field label="模型">
-              <Select.Root
+              <input
+                className="field"
                 value={config.model}
-                onValueChange={(value) => onChange(updateConfig(config, { model: value as AgentConfig['model'] }))}
-              >
-                <Select.Trigger className="field flex items-center justify-between" aria-label="模型">
-                  <Select.Value />
-                  <Select.Icon>
-                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                  </Select.Icon>
-                </Select.Trigger>
-                <Select.Portal>
-                  <Select.Content className="z-50 overflow-hidden rounded-lg border border-border bg-card p-1 shadow-soft">
-                    <Select.Viewport>
-                      {(['deepseek-chat', 'deepseek-reasoner'] as const).map((model) => (
-                        <Select.Item
-                          key={model}
-                          value={model}
-                          className="relative flex cursor-pointer select-none items-center rounded-md px-8 py-2 text-sm outline-none data-[highlighted]:bg-brand-soft"
-                        >
-                          <Select.ItemIndicator className="absolute left-2">
-                            <Check className="h-4 w-4 text-brand" />
-                          </Select.ItemIndicator>
-                          <Select.ItemText>{model}</Select.ItemText>
-                        </Select.Item>
-                      ))}
-                    </Select.Viewport>
-                  </Select.Content>
-                </Select.Portal>
-              </Select.Root>
+                placeholder="doubao-seed-2-0-pro-260215"
+                disabled={locked}
+                onChange={(event) => onChange(updateConfig(config, { model: event.target.value }))}
+              />
+              <p className="text-[11px] text-muted-foreground">默认：Doubao Seed Pro 2.0 · Coding Plan</p>
             </Field>
             <Field label={`Temperature ${config.temperature.toFixed(1)}`}>
               <Slider.Root
@@ -114,6 +95,7 @@ export function ConfigPanel({ collapsed, config, saving, onChange, onSave, onTog
                 min={0}
                 max={1}
                 step={0.1}
+                disabled={locked}
                 onValueChange={([temperature]) => onChange(updateConfig(config, { temperature }))}
               >
                 <Slider.Track className="relative h-2 grow overflow-hidden rounded-full bg-muted">
@@ -139,6 +121,7 @@ export function ConfigPanel({ collapsed, config, saving, onChange, onSave, onTog
                 min={1}
                 max={100}
                 value={config.maxNotes}
+                disabled={locked}
                 onChange={(event) => onChange(updateConfig(config, { maxNotes: Number(event.target.value) }))}
               />
             </Field>
@@ -146,6 +129,7 @@ export function ConfigPanel({ collapsed, config, saving, onChange, onSave, onTog
               <textarea
                 className="field min-h-28 resize-none text-xs leading-relaxed"
                 value={config.systemPrompt}
+                disabled={locked}
                 onChange={(event) => onChange(updateConfig(config, { systemPrompt: event.target.value }))}
               />
             </Field>
@@ -153,10 +137,10 @@ export function ConfigPanel({ collapsed, config, saving, onChange, onSave, onTog
 
           <button
             className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-bold text-brand-foreground transition hover:bg-brand/90 disabled:opacity-60"
-            disabled={saving}
+            disabled={saving || locked}
             onClick={onSave}
           >
-            {saving ? '保存中' : '保存配置'}
+            {locked ? '任务期间配置已锁定' : saving ? '保存中' : '保存配置'}
           </button>
         </div>
       )}

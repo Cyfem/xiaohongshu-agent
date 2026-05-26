@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AgentConfig, AnalysisRequest, TaskEvent, XhsAgentApi } from '../src/shared/types'
+import type { AgentConfig, AnalysisRequest, WorkspaceState, XhsAgentApi } from '../src/shared/types'
 
 const api: XhsAgentApi = {
   getConfig() {
@@ -8,13 +8,16 @@ const api: XhsAgentApi = {
   saveConfig(config: AgentConfig) {
     return ipcRenderer.invoke('config:save', config) as Promise<void>
   },
-  startAnalysis(request: AnalysisRequest) {
-    return ipcRenderer.invoke('analysis:start', request) as Promise<{ taskId: string }>
+  getWorkspaceState() {
+    return ipcRenderer.invoke('workspace:get') as Promise<WorkspaceState>
   },
-  onTaskEvent(listener: (event: TaskEvent) => void) {
-    const wrapped = (_event: Electron.IpcRendererEvent, payload: TaskEvent) => listener(payload)
-    ipcRenderer.on('task:event', wrapped)
-    return () => ipcRenderer.removeListener('task:event', wrapped)
+  enqueueAnalysis(request: AnalysisRequest) {
+    return ipcRenderer.invoke('analysis:enqueue', request) as Promise<{ taskId: string }>
+  },
+  onWorkspaceState(listener: (state: WorkspaceState) => void) {
+    const wrapped = (_event: Electron.IpcRendererEvent, payload: WorkspaceState) => listener(payload)
+    ipcRenderer.on('workspace:state', wrapped)
+    return () => ipcRenderer.removeListener('workspace:state', wrapped)
   },
 }
 

@@ -1,8 +1,15 @@
-import { createTaskTimeline } from '@/shared/mock-data'
-import { DEFAULT_AGENT_CONFIG, type AgentConfig, type AnalysisRequest, type TaskEvent, type XhsAgentApi } from '@/shared/types'
+import {
+  DEFAULT_AGENT_CONFIG,
+  EMPTY_WORKSPACE_STATE,
+  type AgentConfig,
+  type TaskEvent,
+  type WorkspaceState,
+  type XhsAgentApi,
+} from '@/shared/types'
 
 let browserConfig: AgentConfig = DEFAULT_AGENT_CONFIG
-const browserListeners = new Set<(event: TaskEvent) => void>()
+let browserState: WorkspaceState = EMPTY_WORKSPACE_STATE
+const browserListeners = new Set<(state: WorkspaceState) => void>()
 
 function timestamp() {
   return new Date().toLocaleTimeString('zh-CN', {
@@ -12,39 +19,51 @@ function timestamp() {
   })
 }
 
-function createBrowserMockApi(): XhsAgentApi {
+function emitBrowserEvent(event: TaskEvent) {
+  browserState = { ...browserState, messages: [...browserState.messages, event] }
+  browserListeners.forEach((listener) => listener(browserState))
+}
+
+function createBrowserFallbackApi(): XhsAgentApi {
   return {
     async getConfig() {
       return browserConfig
     },
     async saveConfig(config) {
-      browserConfig = { ...config, apiKey: config.apiKey ? '已在 Electron 中加密保存' : '' }
+      browserConfig = config
     },
-    async startAnalysis(request: AnalysisRequest) {
+    async getWorkspaceState() {
+      return browserState
+    },
+    async enqueueAnalysis(request) {
       const taskId = crypto.randomUUID()
-      createTaskTimeline(request.query, request.config.maxNotes).forEach((event, index) => {
-        window.setTimeout(() => {
-          browserListeners.forEach((listener) =>
-            listener({
-              ...event,
-              taskId,
-              timestamp: timestamp(),
-            }),
-          )
-        }, 300 + index * 650)
+      emitBrowserEvent({
+        eventId: crypto.randomUUID(),
+        taskId,
+        role: 'user',
+        text: request.query,
+        status: 'queued',
+        timestamp: timestamp(),
       })
-
+      emitBrowserEvent({
+        eventId: crypto.randomUUID(),
+        taskId,
+        role: 'system',
+        text: '真实小红书 Agent 仅在 Electron 应用中运行，请启动桌面端执行该任务。',
+        status: 'failed',
+        timestamp: timestamp(),
+      })
       return { taskId }
     },
-    onTaskEvent(listener) {
+    onWorkspaceState(listener) {
       browserListeners.add(listener)
       return () => browserListeners.delete(listener)
     },
   }
 }
 
-const browserMockApi = createBrowserMockApi()
+const browserFallbackApi = createBrowserFallbackApi()
 
 export function getAgentApi() {
-  return window.xhsAgent ?? browserMockApi
+  return window.xhsAgent ?? browserFallbackApi
 }

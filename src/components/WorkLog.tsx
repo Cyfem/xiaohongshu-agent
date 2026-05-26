@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { QRCodeSVG } from 'qrcode.react'
 import { Bot, Clock3, ImageIcon, Loader2, QrCode, Send, ShieldCheck, User } from 'lucide-react'
 import { NoteCard } from '@/components/ResultsPanel'
 import type { TaskEvent, XhsLoginQrCode, XhsNote } from '@/shared/types'
 
 interface WorkLogProps {
   messages: TaskEvent[]
+  running: boolean
   onImageClick: (url: string) => void
   onNoteClick: (note: XhsNote) => void
   onSend: (query: string) => Promise<void>
 }
 
-export function WorkLog({ messages, onImageClick, onNoteClick, onSend }: WorkLogProps) {
+export function WorkLog({ messages, running, onImageClick, onNoteClick, onSend }: WorkLogProps) {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [followNewMessages, setFollowNewMessages] = useState(false)
@@ -46,11 +46,11 @@ export function WorkLog({ messages, onImageClick, onNoteClick, onSend }: WorkLog
       <header className="flex h-14 items-center justify-between border-b border-border bg-card/70 px-6">
         <div>
           <h1 className="text-sm font-bold">工作台</h1>
-          <p className="text-xs text-muted-foreground">小红书内容分析 · 实时进度</p>
+          <p className="text-xs text-muted-foreground">小红书内容分析 · Doubao Seed Pro 2.0</p>
         </div>
         <div className="flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1 text-xs font-medium text-brand">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-          运行中
+          <span className={`h-1.5 w-1.5 rounded-full bg-brand ${running ? 'animate-pulse' : ''}`} />
+          {running ? '运行中' : '等待任务'}
         </div>
       </header>
 
@@ -116,7 +116,7 @@ function MessageBubble({
   if (isSystem) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-card/70 px-4 py-2 text-xs text-muted-foreground">
-        {message.status === 'running' ? (
+        {message.status === 'running' || message.status === 'retrying' ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
         ) : (
           <ImageIcon className="h-3.5 w-3.5 text-accent" />
@@ -210,7 +210,7 @@ function LoginQrCard({ qrCode }: { qrCode: XhsLoginQrCode }) {
       </div>
       <div className="flex flex-col items-center px-4 pb-4 pt-4">
         <div className="rounded-lg border border-border bg-white p-2">
-          <QRCodeSVG value={qrCode.value} size={164} bgColor="#ffffff" fgColor="#111827" level="M" />
+          <img src={qrCode.imageSrc} alt="小红书登录二维码" className="h-[164px] w-[164px] object-contain" />
         </div>
         <div className="mt-3 flex items-center gap-2 text-xs">
           <span className={`rounded-full px-2.5 py-1 font-medium ${currentStatus.className}`}>{currentStatus.label}</span>
@@ -221,12 +221,10 @@ function LoginQrCard({ qrCode }: { qrCode: XhsLoginQrCode }) {
             </span>
           ) : null}
         </div>
-        {qrCode.isDemo ? (
-          <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-muted px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            当前为演示二维码，接入登录服务后将展示可用登录码。
-          </p>
-        ) : null}
+        <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-muted px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          二维码由当前小红书登录流程生成，请只在本机完成授权。
+        </p>
       </div>
     </div>
   )

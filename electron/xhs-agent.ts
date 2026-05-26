@@ -1,0 +1,600 @@
+import {
+  Agent,
+  Tool,
+  type AgentOptions,
+  type OpenAIChatContext,
+  type OpenAIChatProtocol,
+} from '@ruixutong.manee/agent-framework'
+import { z } from 'zod'
+import type { Cookie } from 'playwright'
+import type { TaskEvent, WorkImage, XhsComment, XhsNote } from '../src/shared/types'
+import { XhsTool, type Feed, type FeedDetailResponse, type UserProfileResponse } from './xhs-sdk/index.js'
+
+export interface CandidateNote extends XhsNote {
+  xsecToken: string
+  userId?: string
+}
+
+export interface CandidateImage extends WorkImage {
+  feedId: string
+}
+
+export interface ResultSelectionState {
+  noteIds: string[]
+  imageIds: string[]
+}
+
+export interface AgentWorkingState {
+  candidateNotes: Record<string, CandidateNote>
+  candidateImages: Record<string, CandidateImage>
+  selectedResults: ResultSelectionState
+}
+
+interface XiaohongshuAgentOptions extends AgentOptions<OpenAIChatProtocol> {
+  xhsTool: XhsTool
+  taskId: string
+  maxNotes: number
+  workingState: AgentWorkingState
+  emit: (event: TaskEvent) => void
+  onWorkingStateChanged: () => void
+  persistCookies: (cookies: Cookie[]) => Promise<void>
+}
+
+const resultUpdateSchema = z
+  .object({
+    notes: z
+      .object({
+        mode: z.enum(['append', 'remove', 'replace']),
+        ids: z.array(z.string().min(1)),
+      })
+      .optional(),
+    images: z
+      .object({
+        mode: z.enum(['append', 'remove', 'replace']),
+        ids: z.array(z.string().min(1)),
+      })
+      .optional(),
+  })
+  .refine((value) => value.notes !== undefined || value.images !== undefined, {
+    message: 'notes or images is required',
+  })
+
+const toolLabels: Record<string, string> = {
+  'xhs-login': '获取小红书登录状态或二维码',
+  'xhs-wait-for-login': '等待扫码登录完成',
+  'xhs-status': '检查小红书登录状态',
+  'xhs-logout': '退出小红书登录',
+  'xhs-list': '读取首页笔记',
+  'xhs-search': '搜索小红书笔记',
+  'xhs-detail': '读取笔记详情',
+  'xhs-profile': '读取作者主页',
+  'xhs-me': '读取我的主页',
+  'update-results': '更新右侧精选结果',
+  'get-results': '读取右侧精选结果',
+  'get-skill': '读取工作手册',
+  'end-agent': '完成任务',
+}
+
+export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
+  readonly workingState: AgentWorkingState
+
+  #xhsTool: XhsTool
+  #taskId: string
+  #maxNotes: number
+  #emit: XiaohongshuAgentOptions['emit']
+  #onWorkingStateChanged: XiaohongshuAgentOptions['onWorkingStateChanged']
+  #persistCookies: XiaohongshuAgentOptions['persistCookies']
+
+  constructor(options: XiaohongshuAgentOptions) {
+    const {
+      xhsTool,
+      taskId,
+      maxNotes,
+      workingState,
+      emit,
+      onWorkingStateChanged,
+      persistCookies,
+      ...agentOptions
+    } = options
+    super(agentOptions)
+
+    this.#xhsTool = xhsTool
+    this.#taskId = taskId
+    this.#maxNotes = maxNotes
+    this.workingState = workingState
+    this.#emit = emit
+    this.#onWorkingStateChanged = onWorkingStateChanged
+    this.#persistCookies = persistCookies
+    this.#wireEvents()
+  }
+
+  @Tool({
+    name: 'xhs-login',
+    description: '启动小红书扫码登录。如果已经登录则直接返回当前登录状态；否则把二维码展示到工作台。',
+    parameters: z.object({
+      timeoutSeconds: z.number().int().positive().max(600).optional(),
+    }),
+  })
+  async #login(parameters: unknown): Promise<Record<string, unknown>> {
+    const { timeoutSeconds = 240 } = parameters as { timeoutSeconds?: number }
+    const result = await this.#callXhs(() => this.#xhsTool.login({ timeoutMs: timeoutSeconds * 1000 }))
+
+    if (result.isLoggedIn) {
+      return {
+        isLoggedIn: true,
+        username: result.username,
+      }
+    }
+
+    this.#emitEvent({
+      role: 'assistant',
+      text: '请使用小红书 App 扫描二维码完成登录。',
+      xhsLoginQr: {
+        imageSrc: result.qrCode.image,
+        status: 'waiting',
+        title: '扫码登录小红书',
+        description: '扫码并在手机端确认后，我会继续处理任务。',
+        expiresInSeconds: timeoutSeconds,
+      },
+      status: 'running',
+    })
+
+    return {
+      isLoggedIn: false,
+      qrCodeDisplayed: true,
+      timeout: result.qrCode.timeout,
+      nextStep: 'Call xhs-wait-for-login after the user scans the displayed QR code.',
+    }
+  }
+
+  @Tool({
+    name: 'xhs-wait-for-login',
+    description: '在二维码已经展示给用户后等待扫码登录完成。',
+  })
+  async #waitForLogin(): Promise<Record<string, unknown>> {
+    const status = await this.#callXhs(() => this.#xhsTool.waitForLogin())
+
+    this.#emitEvent({
+      role: 'system',
+      text: status.is_logged_in ? '小红书扫码登录成功。' : '等待扫码超时或登录未完成。',
+      status: status.is_logged_in ? 'done' : 'failed',
+    })
+
+    return {
+      isLoggedIn: status.is_logged_in,
+      username: status.username,
+    }
+  }
+
+  @Tool({
+    name: 'xhs-status',
+    description: '检查当前小红书登录状态。',
+  })
+  async #status(): Promise<Record<string, unknown>> {
+    const status = await this.#callXhs(() => this.#xhsTool.status())
+    return { isLoggedIn: status.is_logged_in, username: status.username }
+  }
+
+  @Tool({
+    name: 'xhs-logout',
+    description: '退出小红书并清除当前桌面应用保存的登录状态。',
+  })
+  async #logout(): Promise<Record<string, unknown>> {
+    const result = await this.#callXhs(() => this.#xhsTool.logout())
+    return { ...result }
+  }
+
+  @Tool({
+    name: 'xhs-list',
+    description: '读取当前小红书首页信息流；仅在已登录时调用。',
+  })
+  async #list(): Promise<Record<string, unknown>> {
+    await this.#assertLoggedIn()
+    const result = await this.#callXhs(() => this.#xhsTool.list())
+    return this.#storeFeeds(result.feeds)
+  }
+
+  @Tool({
+    name: 'xhs-search',
+    description: '按关键词搜索小红书笔记，并把返回的笔记登记为可展示候选；仅在已登录时调用。',
+    parameters: z.object({
+      keyword: z.string().trim().min(1),
+      sortBy: z.string().trim().min(1).optional(),
+      noteType: z.string().trim().min(1).optional(),
+      publishTime: z.string().trim().min(1).optional(),
+      searchScope: z.string().trim().min(1).optional(),
+      location: z.string().trim().min(1).optional(),
+    }),
+  })
+  async #search(parameters: unknown): Promise<Record<string, unknown>> {
+    await this.#assertLoggedIn()
+    const input = parameters as {
+      keyword: string
+      sortBy?: string
+      noteType?: string
+      publishTime?: string
+      searchScope?: string
+      location?: string
+    }
+    const result = await this.#callXhs(() =>
+      this.#xhsTool.search({
+        keyword: input.keyword,
+        filters: {
+          sortBy: input.sortBy,
+          noteType: input.noteType,
+          publishTime: input.publishTime,
+          searchScope: input.searchScope,
+          location: input.location,
+        },
+      }),
+    )
+    return this.#storeFeeds(result.feeds)
+  }
+
+  @Tool({
+    name: 'xhs-detail',
+    description:
+      '读取一篇候选笔记的详情及页面初始显示的评论。只能传入此前 list/search 获得的 feedId，不会继续加载评论或展开回复。',
+    parameters: z.object({
+      feedId: z.string().min(1),
+    }).strict(),
+  })
+  async #detail(parameters: unknown): Promise<Record<string, unknown>> {
+    await this.#assertLoggedIn()
+    const { feedId } = parameters as { feedId: string }
+    const candidate = this.workingState.candidateNotes[feedId]
+    if (!candidate?.xsecToken) {
+      throw new Error('Unknown candidate feedId. Call xhs-search or xhs-list first.')
+    }
+
+    const detail = await this.#callXhs(() =>
+      this.#xhsTool.detail({
+        feedId,
+        xsecToken: candidate.xsecToken,
+      }),
+    )
+    const updated = mergeDetail(candidate, detail)
+    this.workingState.candidateNotes[feedId] = updated
+    this.#storeDetailImages(updated)
+    this.#onWorkingStateChanged()
+    this.#emitEvent({
+      role: 'assistant',
+      text: `已读取笔记详情：${updated.title}`,
+      notes: [toPublicNote(updated)],
+      status: 'done',
+    })
+
+    return {
+      note: noteSummary(updated),
+      content: updated.content,
+      imageIds: updated.images.map((_url, index) => detailImageId(feedId, index)),
+      comments: updated.commentList,
+    }
+  }
+
+  @Tool({
+    name: 'xhs-profile',
+    description: '读取一条候选笔记作者的主页；参数是此前搜索或首页列表得到的 feedId。',
+    parameters: z.object({
+      feedId: z.string().min(1),
+    }).strict(),
+  })
+  async #profile(parameters: unknown): Promise<Record<string, unknown>> {
+    await this.#assertLoggedIn()
+    const { feedId } = parameters as { feedId: string }
+    const candidate = this.workingState.candidateNotes[feedId]
+    if (!candidate?.userId || !candidate.xsecToken) {
+      throw new Error('The candidate note does not provide a usable author reference.')
+    }
+    const profile = await this.#callXhs(() =>
+      this.#xhsTool.profile({
+        userId: candidate.userId,
+        xsecToken: candidate.xsecToken,
+      }),
+    )
+    return this.#storeProfile(profile)
+  }
+
+  @Tool({
+    name: 'xhs-me',
+    description: '读取当前已登录小红书账户的主页信息。',
+  })
+  async #me(): Promise<Record<string, unknown>> {
+    await this.#assertLoggedIn()
+    const profile = await this.#callXhs(() => this.#xhsTool.me())
+    return this.#storeProfile(profile)
+  }
+
+  @Tool({
+    name: 'update-results',
+    description:
+      '维护工作台右侧精选笔记和图片。只能使用 xhs-list、xhs-search 或 xhs-detail 已返回的候选 id。',
+    parameters: resultUpdateSchema,
+  })
+  #updateResults(parameters: unknown): Record<string, unknown> {
+    const update = parameters as z.infer<typeof resultUpdateSchema>
+    const next: ResultSelectionState = {
+      noteIds: [...this.workingState.selectedResults.noteIds],
+      imageIds: [...this.workingState.selectedResults.imageIds],
+    }
+    if (update.notes) {
+      validateIds(update.notes.ids, this.workingState.candidateNotes, 'note')
+      next.noteIds = applySelectionUpdate(next.noteIds, update.notes.mode, update.notes.ids)
+    }
+    if (update.images) {
+      validateIds(update.images.ids, this.workingState.candidateImages, 'image')
+      next.imageIds = applySelectionUpdate(next.imageIds, update.images.mode, update.images.ids)
+    }
+    this.workingState.selectedResults.noteIds = next.noteIds
+    this.workingState.selectedResults.imageIds = next.imageIds
+    this.#onWorkingStateChanged()
+    return this.#selectedResultSummary()
+  }
+
+  @Tool({
+    name: 'get-results',
+    description: '读取当前工作台右侧已经选择展示的笔记和图片。',
+  })
+  #getResults(): Record<string, unknown> {
+    return this.#selectedResultSummary()
+  }
+
+  #wireEvents(): void {
+    for (const tool of this.tools) {
+      this.onBeforeToolCall(tool.name, () => {
+        this.#emitEvent({
+          role: 'system',
+          text: `正在调用工具：${toolLabels[tool.name] ?? tool.name}`,
+          toolName: tool.name,
+          status: 'running',
+        })
+      })
+      this.onAfterToolCall(tool.name, () => {
+        this.#emitEvent({
+          role: 'system',
+          text: `工具调用完成：${toolLabels[tool.name] ?? tool.name}`,
+          toolName: tool.name,
+          status: 'done',
+        })
+      })
+    }
+
+    this.onToolCallError((name, _triggerType, error) => {
+      this.#emitEvent({
+        role: 'system',
+        text: `工具调用失败：${toolLabels[name] ?? name}。${toErrorMessage(error)}`,
+        toolName: name,
+        status: 'failed',
+      })
+    })
+
+    this.onModelResponse((messages) => {
+      const markdown = messages.flatMap(readAssistantText).join('\n\n').trim()
+      if (markdown) {
+        this.#emitEvent({ role: 'assistant', markdown, status: 'done' })
+      }
+    })
+  }
+
+  async #assertLoggedIn(): Promise<void> {
+    const status = await this.#callXhs(() => this.#xhsTool.status())
+    if (!status.is_logged_in) {
+      throw new Error('Not logged in. Call xhs-login and complete QR login before reading data.')
+    }
+  }
+
+  async #callXhs<T>(action: () => Promise<T>): Promise<T> {
+    try {
+      return await action()
+    } finally {
+      await this.#persistCookies(this.#xhsTool.getCookieSnapshot())
+    }
+  }
+
+  #storeFeeds(feeds: Feed[]): Record<string, unknown> {
+    const stored = feeds.slice(0, this.#maxNotes).flatMap((feed) => {
+      const candidate = candidateFromFeed(feed)
+      if (!candidate) return []
+      this.workingState.candidateNotes[candidate.id] = {
+        ...this.workingState.candidateNotes[candidate.id],
+        ...candidate,
+      }
+      const coverImage = coverCandidate(candidate)
+      if (coverImage) this.workingState.candidateImages[coverImage.id] = coverImage
+      return [noteSummary(this.workingState.candidateNotes[candidate.id])]
+    })
+    this.#onWorkingStateChanged()
+    return { count: stored.length, notes: stored }
+  }
+
+  #storeProfile(profile: UserProfileResponse): Record<string, unknown> {
+    const stored = this.#storeFeeds(profile.feeds)
+    return {
+      user: profile.userBasicInfo,
+      interactions: profile.interactions,
+      ...stored,
+    }
+  }
+
+  #storeDetailImages(note: CandidateNote): void {
+    note.images.forEach((url, index) => {
+      const id = detailImageId(note.id, index)
+      this.workingState.candidateImages[id] = { id, url, alt: note.title, feedId: note.id }
+    })
+  }
+
+  #selectedResultSummary(): Record<string, unknown> {
+    return {
+      notes: this.workingState.selectedResults.noteIds.map((id) =>
+        noteSummary(this.workingState.candidateNotes[id]),
+      ),
+      images: this.workingState.selectedResults.imageIds.map((id) => ({
+        id,
+        url: this.workingState.candidateImages[id]?.url,
+      })),
+    }
+  }
+
+  #emitEvent(event: Omit<TaskEvent, 'eventId' | 'taskId' | 'timestamp'>): void {
+    this.#emit({
+      ...event,
+      eventId: crypto.randomUUID(),
+      taskId: this.#taskId,
+      timestamp: formatTimestamp(),
+    })
+  }
+}
+
+export function createEmptyWorkingState(): AgentWorkingState {
+  return {
+    candidateNotes: {},
+    candidateImages: {},
+    selectedResults: { noteIds: [], imageIds: [] },
+  }
+}
+
+export function cloneWorkingState(state: AgentWorkingState): AgentWorkingState {
+  return structuredClone(state)
+}
+
+export function selectedNotes(state: AgentWorkingState): XhsNote[] {
+  return state.selectedResults.noteIds.flatMap((id) => {
+    const note = state.candidateNotes[id]
+    return note ? [toPublicNote(note)] : []
+  })
+}
+
+export function selectedImages(state: AgentWorkingState): WorkImage[] {
+  return state.selectedResults.imageIds.flatMap((id) => {
+    const image = state.candidateImages[id]
+    return image ? [{ id: image.id, url: image.url, alt: image.alt }] : []
+  })
+}
+
+function candidateFromFeed(feed: Feed): CandidateNote | undefined {
+  if (!feed.id || !feed.xsecToken) return undefined
+  const card = feed.noteCard
+  const cover = card?.cover?.urlDefault ?? card?.cover?.url ?? card?.cover?.infoList?.[0]?.url ?? ''
+  return {
+    id: feed.id,
+    xsecToken: feed.xsecToken,
+    userId: card?.user?.userId,
+    cover,
+    title: card?.displayTitle ?? '未命名笔记',
+    author: card?.user?.nickname ?? card?.user?.nickName ?? '未知作者',
+    avatar: card?.user?.avatar ?? '',
+    likes: parseMetric(card?.interactInfo?.likedCount),
+    comments: parseMetric(card?.interactInfo?.commentCount),
+    saves: parseMetric(card?.interactInfo?.collectedCount),
+    content: '',
+    images: [],
+    commentList: [],
+    detailLoaded: false,
+  }
+}
+
+function mergeDetail(candidate: CandidateNote, response: FeedDetailResponse): CandidateNote {
+  const note = response.data.note
+  return {
+    ...candidate,
+    title: note.title ?? candidate.title,
+    author: note.user?.nickname ?? note.user?.nickName ?? candidate.author,
+    avatar: note.user?.avatar ?? candidate.avatar,
+    likes: parseMetric(note.interactInfo?.likedCount) || candidate.likes,
+    comments: parseMetric(note.interactInfo?.commentCount) || candidate.comments,
+    saves: parseMetric(note.interactInfo?.collectedCount) || candidate.saves,
+    content: note.desc ?? '',
+    images: (note.imageList ?? []).flatMap((image) =>
+      image.urlDefault ?? image.urlPre ? [image.urlDefault ?? image.urlPre ?? ''] : [],
+    ),
+    commentList: (response.data.comments.list ?? []).map(commentFromRaw),
+    detailLoaded: true,
+  }
+}
+
+function commentFromRaw(comment: { content?: string; userInfo?: { nickname?: string; nickName?: string } }): XhsComment {
+  return {
+    user: comment.userInfo?.nickname ?? comment.userInfo?.nickName ?? '用户',
+    text: comment.content ?? '',
+  }
+}
+
+function coverCandidate(note: CandidateNote): CandidateImage | undefined {
+  if (!note.cover) return undefined
+  return { id: `${note.id}:cover`, url: note.cover, alt: note.title, feedId: note.id }
+}
+
+function detailImageId(feedId: string, index: number): string {
+  return `${feedId}:image:${index}`
+}
+
+function noteSummary(note: CandidateNote | undefined): Record<string, unknown> | undefined {
+  if (!note) return undefined
+  return {
+    id: note.id,
+    title: note.title,
+    author: note.author,
+    likes: note.likes,
+    comments: note.comments,
+    saves: note.saves,
+    coverImageId: note.cover ? `${note.id}:cover` : undefined,
+    detailLoaded: note.detailLoaded,
+  }
+}
+
+function toPublicNote(note: CandidateNote): XhsNote {
+  return {
+    id: note.id,
+    cover: note.cover,
+    title: note.title,
+    author: note.author,
+    avatar: note.avatar,
+    likes: note.likes,
+    comments: note.comments,
+    saves: note.saves,
+    content: note.content,
+    images: note.images,
+    commentList: note.commentList,
+    detailLoaded: note.detailLoaded,
+  }
+}
+
+function validateIds<T>(ids: string[], candidates: Record<string, T>, kind: string): void {
+  const unknown = ids.find((id) => candidates[id] === undefined)
+  if (unknown) throw new Error(`Unknown ${kind} candidate id: ${unknown}`)
+}
+
+function applySelectionUpdate(current: string[], mode: 'append' | 'remove' | 'replace', ids: string[]): string[] {
+  if (mode === 'replace') return [...new Set(ids)]
+  if (mode === 'remove') {
+    const removed = new Set(ids)
+    return current.filter((id) => !removed.has(id))
+  }
+  return [...new Set([...current, ...ids])]
+}
+
+function parseMetric(value?: string): number {
+  if (!value) return 0
+  const normalized = value.replace(/,/g, '').trim()
+  const multiplier = normalized.includes('万') ? 10000 : normalized.includes('千') ? 1000 : 1
+  const numeric = Number.parseFloat(normalized)
+  return Number.isFinite(numeric) ? Math.round(numeric * multiplier) : 0
+}
+
+function readAssistantText(message: OpenAIChatContext): string[] {
+  if (message.role !== 'assistant' || !message.content) return []
+  if (typeof message.content === 'string') return [message.content]
+  return message.content.flatMap((part) => (part.type === 'text' ? [part.text] : []))
+}
+
+function formatTimestamp(): string {
+  return new Date().toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

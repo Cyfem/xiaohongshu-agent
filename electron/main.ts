@@ -1,10 +1,9 @@
 import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { DEFAULT_AGENT_CONFIG, type AgentConfig, type AnalysisRequest, type TaskEvent } from '../src/shared/types'
-import { createTaskTimeline } from '../src/shared/mock-data'
+import { DEFAULT_AGENT_CONFIG, type AgentConfig, type AnalysisRequest } from '../src/shared/types'
+import { WorkspaceService, type SecretCodec } from './workspace-service.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -21,17 +20,45 @@ type PersistedConfig = Omit<AgentConfig, 'apiKey'> & {
 }
 
 let mainWindow: BrowserWindow | null = null
+let workspaceService: WorkspaceService | undefined
 let memoryApiKey = ''
-const activeTimers = new Map<string, NodeJS.Timeout[]>()
+
+const secretCodec: SecretCodec = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt(value) {
+    if (!value || !safeStorage.isEncryptionAvailable()) return undefined
+    return safeStorage.encryptString(value).toString('base64')
+  },
+  decrypt(value) {
+    if (!value || !safeStorage.isEncryptionAvailable()) return undefined
+    try {
+      return safeStorage.decryptString(Buffer.from(value, 'base64'))
+    } catch {
+      return undefined
+    }
+  },
+}
 
 function configPath() {
   return path.join(app.getPath('userData'), 'config.json')
+}
+
+function workspacePath() {
+  return path.join(app.getPath('userData'), 'workspace-state.json')
 }
 
 function normalizeConfig(config: Partial<AgentConfig> | null | undefined): AgentConfig {
   return {
     ...DEFAULT_AGENT_CONFIG,
     ...config,
+    baseUrl:
+      typeof config?.baseUrl === 'string' && config.baseUrl.trim()
+        ? config.baseUrl.trim()
+        : DEFAULT_AGENT_CONFIG.baseUrl,
+    model:
+      typeof config?.model === 'string' && config.model.trim()
+        ? config.model.trim()
+        : DEFAULT_AGENT_CONFIG.model,
     temperature:
       typeof config?.temperature === 'number'
         ? Math.min(1, Math.max(0, config.temperature))
@@ -44,87 +71,37 @@ function normalizeConfig(config: Partial<AgentConfig> | null | undefined): Agent
   }
 }
 
-function decryptApiKey(encryptedApiKey?: string) {
-  if (!encryptedApiKey || !safeStorage.isEncryptionAvailable()) {
-    return memoryApiKey
-  }
-
-  try {
-    return safeStorage.decryptString(Buffer.from(encryptedApiKey, 'base64'))
-  } catch (error) {
-    console.warn('Failed to decrypt saved API key. Falling back to memory value.', error)
-    return memoryApiKey
-  }
-}
-
-function encryptApiKey(apiKey: string) {
-  if (!apiKey || !safeStorage.isEncryptionAvailable()) {
-    memoryApiKey = apiKey
-    return undefined
-  }
-
-  memoryApiKey = ''
-  return safeStorage.encryptString(apiKey).toString('base64')
-}
-
 async function loadConfig(): Promise<AgentConfig> {
   try {
     const raw = await readFile(configPath(), 'utf8')
     const persisted = JSON.parse(raw) as Partial<PersistedConfig>
-    const apiKey = decryptApiKey(persisted.encryptedApiKey)
+    const apiKey = persisted.encryptedApiKey
+      ? (secretCodec.decrypt(persisted.encryptedApiKey) ?? memoryApiKey)
+      : memoryApiKey
     return normalizeConfig({ ...persisted, apiKey })
   } catch {
-    return DEFAULT_AGENT_CONFIG
+    return { ...DEFAULT_AGENT_CONFIG, apiKey: memoryApiKey }
   }
 }
 
 async function saveConfig(config: AgentConfig): Promise<void> {
   const normalized = normalizeConfig(config)
-  const encryptedApiKey = encryptApiKey(normalized.apiKey)
+  memoryApiKey = normalized.apiKey
+  const encryptedApiKey = secretCodec.encrypt(normalized.apiKey)
   const persisted: PersistedConfig = {
     baseUrl: normalized.baseUrl,
     model: normalized.model,
     temperature: normalized.temperature,
     maxNotes: normalized.maxNotes,
     systemPrompt: normalized.systemPrompt,
-    encryptedApiKey,
+    ...(encryptedApiKey ? { encryptedApiKey } : {}),
   }
 
-  await mkdir(path.dirname(configPath()), { recursive: true })
-  await writeFile(configPath(), `${JSON.stringify(persisted, null, 2)}\n`, 'utf8')
-}
-
-function formatTimestamp() {
-  return new Date().toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
-}
-
-function emitTaskEvent(target: Electron.WebContents, event: Omit<TaskEvent, 'timestamp'>) {
-  if (target.isDestroyed()) return
-
-  target.send('task:event', {
-    ...event,
-    timestamp: formatTimestamp(),
-  } satisfies TaskEvent)
-}
-
-function startMockAnalysis(target: Electron.WebContents, request: AnalysisRequest) {
-  const taskId = randomUUID()
-  const timeline = createTaskTimeline(request.query, request.config.maxNotes)
-  const timers = timeline.map((event, index) =>
-    setTimeout(() => {
-      emitTaskEvent(target, {
-        ...event,
-        taskId,
-      })
-    }, 350 + index * 850),
-  )
-
-  activeTimers.set(taskId, timers)
-  return taskId
+  const targetPath = configPath()
+  const temporaryPath = `${targetPath}.tmp`
+  await mkdir(path.dirname(targetPath), { recursive: true })
+  await writeFile(temporaryPath, `${JSON.stringify(persisted, null, 2)}\n`, 'utf8')
+  await rename(temporaryPath, targetPath)
 }
 
 function createWindow() {
@@ -137,7 +114,7 @@ function createWindow() {
     backgroundColor: '#fff7f7',
     icon: path.join(process.env.VITE_PUBLIC, 'electron-vite.svg'),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.mjs'),
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -154,11 +131,29 @@ function createWindow() {
   }
 }
 
+function requireWorkspaceService(): WorkspaceService {
+  if (!workspaceService) throw new Error('工作台正在初始化，请稍后重试。')
+  return workspaceService
+}
+
 ipcMain.handle('config:get', () => loadConfig())
-ipcMain.handle('config:save', (_event, config: AgentConfig) => saveConfig(config))
-ipcMain.handle('analysis:start', (event, request: AnalysisRequest) => ({
-  taskId: startMockAnalysis(event.sender, request),
-}))
+ipcMain.handle('config:save', async (_event, config: AgentConfig) => {
+  if (requireWorkspaceService().isConfigLocked()) {
+    throw new Error('任务执行或排队期间不能修改模型配置。')
+  }
+  await saveConfig(config)
+})
+ipcMain.handle('workspace:get', () => requireWorkspaceService().getSnapshot())
+ipcMain.handle('analysis:enqueue', async (_event, request: AnalysisRequest) => {
+  const service = requireWorkspaceService()
+  if (!service.isConfigLocked()) {
+    await saveConfig(request.config)
+  }
+  return service.enqueueAnalysis({
+    ...request,
+    config: normalizeConfig(request.config),
+  })
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
@@ -167,17 +162,21 @@ app.on('window-all-closed', () => {
   }
 })
 
-app.on('before-quit', () => {
-  for (const timers of activeTimers.values()) {
-    timers.forEach((timer: NodeJS.Timeout) => clearTimeout(timer))
-  }
-  activeTimers.clear()
-})
-
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {
     createWindow()
   }
 })
 
-app.whenReady().then(createWindow)
+app.whenReady().then(async () => {
+  workspaceService = await WorkspaceService.create({
+    statePath: workspacePath(),
+    secrets: secretCodec,
+    onState: (state) => {
+      if (mainWindow && !mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send('workspace:state', state)
+      }
+    },
+  })
+  createWindow()
+})

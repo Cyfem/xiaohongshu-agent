@@ -4,15 +4,12 @@ import { ImageLightbox, NoteDetailDialog } from '@/components/NoteDetailDialog'
 import { ResultsPanel } from '@/components/ResultsPanel'
 import { WorkLog } from '@/components/WorkLog'
 import { getAgentApi } from '@/lib/agent-api'
-import { INITIAL_TASK_EVENTS, MOCK_IMAGES, MOCK_NOTES } from '@/shared/mock-data'
-import { DEFAULT_AGENT_CONFIG, type AgentConfig, type TaskEvent, type XhsNote } from '@/shared/types'
+import { DEFAULT_AGENT_CONFIG, EMPTY_WORKSPACE_STATE, type AgentConfig, type WorkspaceState, type XhsNote } from '@/shared/types'
 
 export default function App() {
   const api = useMemo(() => getAgentApi(), [])
   const [config, setConfig] = useState<AgentConfig>(DEFAULT_AGENT_CONFIG)
-  const [messages, setMessages] = useState<TaskEvent[]>(INITIAL_TASK_EVENTS)
-  const [notes, setNotes] = useState<XhsNote[]>(MOCK_NOTES)
-  const [images, setImages] = useState<string[]>(MOCK_IMAGES.map((image) => image.url))
+  const [workspace, setWorkspace] = useState<WorkspaceState>(EMPTY_WORKSPACE_STATE)
   const [configCollapsed, setConfigCollapsed] = useState(false)
   const [savingConfig, setSavingConfig] = useState(false)
   const [activeNote, setActiveNote] = useState<XhsNote | null>(null)
@@ -20,36 +17,31 @@ export default function App() {
 
   useEffect(() => {
     api.getConfig().then(setConfig).catch(() => setConfig(DEFAULT_AGENT_CONFIG))
+    api.getWorkspaceState().then(setWorkspace).catch(() => setWorkspace(EMPTY_WORKSPACE_STATE))
   }, [api])
 
   useEffect(() => {
-    return api.onTaskEvent((event) => {
-      setMessages((current) => [...current, event])
-
-      if (event.notes?.length) {
-        setNotes(event.notes)
-      }
-
-      if (event.images?.length) {
-        setImages(event.images.map((image) => image.url))
-      }
-    })
+    return api.onWorkspaceState(setWorkspace)
   }, [api])
 
   async function handleSaveConfig() {
     setSavingConfig(true)
     try {
       await api.saveConfig(config)
-      setMessages((current) => [
+      setWorkspace((current) => ({
         ...current,
+        messages: [
+          ...current.messages,
         {
+          eventId: crypto.randomUUID(),
           taskId: 'config',
           role: 'system',
           text: '配置已保存。API Key 会优先使用 Electron safeStorage 加密保存。',
           status: 'done',
           timestamp: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
         },
-      ])
+        ],
+      }))
     } finally {
       setSavingConfig(false)
     }
@@ -59,18 +51,7 @@ export default function App() {
     const trimmed = query.trim()
     if (!trimmed) return
 
-    setMessages((current) => [
-      ...current,
-      {
-        taskId: 'local',
-        role: 'user',
-        text: trimmed,
-        status: 'done',
-        timestamp: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
-      },
-    ])
-
-    await api.startAnalysis({
+    await api.enqueueAnalysis({
       query: trimmed,
       config,
     })
@@ -82,14 +63,26 @@ export default function App() {
         collapsed={configCollapsed}
         config={config}
         saving={savingConfig}
+        locked={workspace.configLocked}
         onChange={setConfig}
         onSave={handleSaveConfig}
         onToggle={() => setConfigCollapsed((value) => !value)}
       />
       <main className="min-w-0 flex-1">
-        <WorkLog messages={messages} onImageClick={setLightbox} onNoteClick={setActiveNote} onSend={handleSend} />
+        <WorkLog
+          messages={workspace.messages}
+          running={workspace.isRunning}
+          onImageClick={setLightbox}
+          onNoteClick={setActiveNote}
+          onSend={handleSend}
+        />
       </main>
-      <ResultsPanel notes={notes} images={images} onNoteClick={setActiveNote} onImageClick={setLightbox} />
+      <ResultsPanel
+        notes={workspace.notes}
+        images={workspace.images}
+        onNoteClick={setActiveNote}
+        onImageClick={setLightbox}
+      />
 
       <NoteDetailDialog note={activeNote} onClose={() => setActiveNote(null)} onImageClick={setLightbox} />
       <ImageLightbox url={lightbox} onClose={() => setLightbox(null)} />

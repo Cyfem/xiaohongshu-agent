@@ -1,11 +1,11 @@
 import * as ScrollArea from '@radix-ui/react-scroll-area'
 import * as Tabs from '@radix-ui/react-tabs'
 import { Bookmark, Heart, ImageIcon, MessageCircle } from 'lucide-react'
-import type { XhsNote } from '@/shared/types'
+import type { WorkImage, XhsNote } from '@/shared/types'
 
 interface ResultsPanelProps {
   notes: XhsNote[]
-  images: string[]
+  images: WorkImage[]
   onNoteClick: (note: XhsNote) => void
   onImageClick: (url: string) => void
 }
@@ -49,13 +49,13 @@ export function ResultsPanel({ notes, images, onNoteClick, onImageClick }: Resul
             <ScrollArea.Viewport className="h-full w-full">
               {images.length ? (
                 <div className="grid grid-cols-2 gap-2 px-4 pb-6">
-                  {images.map((src) => (
+                  {images.map((image) => (
                     <button
-                      key={src}
-                      onClick={() => onImageClick(src)}
+                      key={image.id}
+                      onClick={() => onImageClick(image.url)}
                       className="overflow-hidden rounded-lg border border-border bg-muted transition hover:ring-2 hover:ring-brand/50"
                     >
-                      <img src={src} className="aspect-[4/5] w-full object-cover transition hover:scale-105" alt="" />
+                      <img src={image.url} className="aspect-[4/5] w-full object-cover transition hover:scale-105" alt={image.alt ?? ''} />
                     </button>
                   ))}
                 </div>
