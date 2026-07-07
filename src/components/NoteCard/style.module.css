@@ -1,0 +1,94 @@
+.noteCard {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-card);
+  padding: 0;
+  text-align: left;
+  transition: box-shadow 160ms ease;
+
+  &:hover {
+    box-shadow:
+      0 4px 6px -1px rgb(0 0 0 / 10%),
+      0 2px 4px -2px rgb(0 0 0 / 10%);
+  }
+
+  &:hover .coverImage {
+    transform: scale(1.05);
+  }
+
+  .cover {
+    overflow: hidden;
+    background: var(--color-muted);
+  }
+
+  .coverImage {
+    width: 100%;
+    object-fit: cover;
+    transition: transform 160ms ease;
+  }
+
+  .body {
+    padding: 0.625rem;
+
+    > * + * {
+      margin-top: 0.5rem;
+    }
+  }
+
+  .title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.375;
+  }
+
+  .meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--color-muted-foreground);
+    font-size: 0.625rem;
+    line-height: 1rem;
+  }
+
+  .author {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .avatar {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    border-radius: 9999px;
+  }
+
+  .authorName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .likes {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.125rem;
+  }
+
+  .likesIcon {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+}

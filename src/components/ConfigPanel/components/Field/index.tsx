@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import styles from './style.module.css'
 
 interface FieldProps {
   label: string
@@ -7,8 +8,8 @@ interface FieldProps {
 
 export function Field({ label, children }: FieldProps) {
   return (
-    <label className="block space-y-2">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+    <label className={styles.field}>
+      <span className={styles.fieldLabel}>{label}</span>
       {children}
     </label>
   )

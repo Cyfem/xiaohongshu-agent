@@ -2,51 +2,52 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { NoteStats } from '@/components/NoteStats'
 import type { NoteDetailDialogProps } from '@/types/components'
+import styles from './style.module.css'
 
 export function NoteDetailDialog({ note, onClose, onImageClick }: NoteDetailDialogProps) {
   return (
     <Dialog.Root open={Boolean(note)} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/35" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(920px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-card shadow-soft outline-none">
+        <Dialog.Overlay className={styles.overlay} />
+        <Dialog.Content className={styles.content}>
           {note ? (
             <>
-              <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
-                <div className="min-w-0">
-                  <Dialog.Title className="line-clamp-2 text-base font-bold">{note.title}</Dialog.Title>
-                  <Dialog.Description className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                    <img src={note.avatar} className="h-5 w-5 rounded-full" alt="" />
+              <div className={styles.header}>
+                <div className={styles.titleWrap}>
+                  <Dialog.Title className={styles.title}>{note.title}</Dialog.Title>
+                  <Dialog.Description className={styles.author}>
+                    <img src={note.avatar} className={styles.avatar} alt="" />
                     {note.author}
                   </Dialog.Description>
                 </div>
-                <Dialog.Close className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
-                  <X className="h-4 w-4" />
+                <Dialog.Close className={styles.closeButton}>
+                  <X className={styles.closeIcon} />
                 </Dialog.Close>
               </div>
-              <div className="grid min-h-0 flex-1 grid-cols-[1.08fr_0.92fr] gap-0 overflow-hidden">
-                <div className="min-h-0 overflow-y-auto bg-muted p-4">
-                  <div className="grid grid-cols-2 gap-3">
+              <div className={styles.body}>
+                <div className={styles.galleryPane}>
+                  <div className={styles.gallery}>
                     {note.images.map((image) => (
                       <button
                         key={image}
                         onClick={() => onImageClick(image)}
-                        className="overflow-hidden rounded-lg border border-border bg-card"
+                        className={styles.imageButton}
                       >
-                        <img src={image} alt="" className="aspect-[3/4] w-full object-cover transition hover:scale-105" />
+                        <img src={image} alt="" className={styles.image} />
                       </button>
                     ))}
                   </div>
                 </div>
-                <div className="min-h-0 overflow-y-auto p-5">
+                <div className={styles.detailPane}>
                   <NoteStats note={note} />
-                  <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-foreground">{note.content}</p>
-                  <div className="mt-6">
-                    <h3 className="text-sm font-bold">评论摘录</h3>
-                    <div className="mt-3 space-y-3">
+                  <p className={styles.noteContent}>{note.content}</p>
+                  <div className={styles.comments}>
+                    <h3 className={styles.commentsTitle}>评论摘录</h3>
+                    <div className={styles.commentList}>
                       {note.commentList.map((comment) => (
-                        <div key={`${comment.user}-${comment.text}`} className="rounded-lg bg-card-muted px-3 py-2">
-                          <div className="text-xs font-bold text-brand">{comment.user}</div>
-                          <div className="mt-1 text-sm text-foreground">{comment.text}</div>
+                        <div key={`${comment.user}-${comment.text}`} className={styles.comment}>
+                          <div className={styles.commentUser}>{comment.user}</div>
+                          <div className={styles.commentText}>{comment.text}</div>
                         </div>
                       ))}
                     </div>

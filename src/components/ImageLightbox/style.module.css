@@ -1,0 +1,44 @@
+.imageLightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 80%);
+  padding: 1.5rem;
+
+  .closeButton {
+    position: absolute;
+    top: 1.25rem;
+    right: 1.25rem;
+    display: inline-flex;
+    width: 2.5rem;
+    height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 0.5rem;
+    background: rgb(255 255 255 / 10%);
+    color: #ffffff;
+    backdrop-filter: blur(8px);
+    transition: background-color 160ms ease;
+
+    &:hover {
+      background: rgb(255 255 255 / 20%);
+    }
+  }
+
+  .closeIcon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .image {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 0.5rem;
+    object-fit: contain;
+    box-shadow: var(--shadow-soft);
+  }
+}

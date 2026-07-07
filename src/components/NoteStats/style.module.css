@@ -1,0 +1,33 @@
+.noteStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  color: var(--color-muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .likesIcon,
+  .commentsIcon,
+  .savesIcon {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .likesIcon {
+    color: var(--color-brand);
+  }
+
+  .commentsIcon {
+    color: var(--color-accent);
+  }
+
+  .savesIcon {
+    color: #ad7a00;
+  }
+}

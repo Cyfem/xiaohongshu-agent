@@ -1,0 +1,257 @@
+.systemMessage {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px dashed var(--color-border);
+  border-radius: 0.5rem;
+  background: rgb(255 255 255 / 70%);
+  color: var(--color-muted-foreground);
+  padding: 0.5rem 1rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+
+  &.warning {
+    border-color: #f1c36d;
+    background: #fff7e6;
+    color: #8a5a00;
+  }
+
+  .systemIcon {
+    width: 0.875rem;
+    height: 0.875rem;
+
+    &.brandIcon {
+      color: var(--color-brand);
+    }
+
+    &.warningIcon {
+      color: #ad7a00;
+    }
+
+    &.doneIcon {
+      color: #148052;
+    }
+
+    &.accentIcon {
+      color: var(--color-accent);
+    }
+
+    &.spinning {
+      animation: app-spin 1s linear infinite;
+    }
+  }
+
+  .systemText {
+    min-width: 0;
+    flex: 1 1 0%;
+  }
+
+  .systemTime {
+    flex-shrink: 0;
+  }
+}
+
+.messageBubble {
+  display: flex;
+  gap: 0.75rem;
+
+  &.userBubble {
+    flex-direction: row-reverse;
+  }
+
+  .avatar {
+    display: flex;
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+
+    &.userAvatar {
+      background: var(--color-muted);
+      color: var(--color-foreground);
+    }
+
+    &.agentAvatar {
+      background: var(--color-brand);
+      color: var(--color-brand-foreground);
+    }
+  }
+
+  .avatarIcon {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .content {
+    min-width: 0;
+    flex: 1 1 0%;
+
+    > * + * {
+      margin-top: 0.5rem;
+    }
+
+    &.userContent {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+    }
+  }
+
+  .text {
+    display: inline-block;
+    max-width: 100%;
+    border-radius: 1rem;
+    padding: 0.625rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.625;
+    white-space: pre-wrap;
+
+    &.userText {
+      background: var(--color-brand);
+      color: var(--color-brand-foreground);
+    }
+
+    &.agentText {
+      background: var(--color-muted);
+    }
+  }
+
+  .markdown {
+    border-radius: 1rem;
+    background: var(--color-muted);
+    color: inherit;
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.625;
+
+    > :first-child {
+      margin-top: 0;
+    }
+
+    > :last-child {
+      margin-bottom: 0;
+    }
+
+    & h1,
+    & h2,
+    & h3,
+    & h4 {
+      margin: 0.75rem 0 0.5rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    & h3 {
+      font-size: 0.98rem;
+    }
+
+    & p,
+    & ul,
+    & ol {
+      margin: 0.45rem 0;
+    }
+
+    & ul,
+    & ol {
+      padding-left: 1.25rem;
+    }
+
+    & ul {
+      list-style: disc;
+    }
+
+    & ol {
+      list-style: decimal;
+    }
+
+    & table {
+      width: 100%;
+      margin: 0.65rem 0;
+      overflow: hidden;
+      border-collapse: collapse;
+      border-radius: 0.6rem;
+      font-size: 0.84rem;
+    }
+
+    & th,
+    & td {
+      border: 1px solid #f1cbd2;
+      padding: 0.45rem 0.6rem;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    & th {
+      background: #ffe4eb;
+      color: #6b2037;
+      font-weight: 700;
+    }
+
+    & code {
+      border-radius: 0.35rem;
+      background: #ffe4eb;
+      color: #b71848;
+      padding: 0.1rem 0.32rem;
+      font-size: 0.88em;
+    }
+
+    & blockquote {
+      margin: 0.65rem 0;
+      border-left: 3px solid #e83f6f;
+      color: #80656c;
+      padding-left: 0.75rem;
+    }
+  }
+
+  .htmlContent {
+    overflow: hidden;
+    border-radius: 1rem;
+  }
+
+  .images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .imageButton {
+    width: 138px;
+    height: 178px;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    background: var(--color-muted);
+    padding: 0;
+    transition: box-shadow 160ms ease;
+
+    &:hover {
+      box-shadow: 0 0 0 2px rgb(255 32 86 / 50%);
+    }
+
+    &:hover .image {
+      transform: scale(1.05);
+    }
+  }
+
+  .image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 160ms ease;
+  }
+
+  .notes {
+    display: grid;
+    max-width: 28rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .timestamp {
+    color: var(--color-muted-foreground);
+    font-size: 0.625rem;
+    line-height: 1rem;
+  }
+}

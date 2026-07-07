@@ -1,52 +1,56 @@
 import * as Slider from '@radix-ui/react-slider'
+import clsx from 'clsx'
 import { ChevronLeft, ChevronRight, KeyRound, Settings2, Sparkles } from 'lucide-react'
 import { Field } from './components/Field'
 import { updateConfig } from './helper'
 import type { ConfigPanelProps } from '@/types/components'
-
-const iconButton =
-  'inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-brand-soft hover:text-brand'
+import styles from './style.module.css'
 
 export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSave, onToggle }: ConfigPanelProps) {
   return (
     <aside
-      className={`relative flex h-full shrink-0 flex-col border-r border-border bg-sidebar transition-all duration-300 ${
-        collapsed ? 'w-14' : 'w-80'
-      }`}
+      className={clsx(
+        styles.configPanel,
+        collapsed ? styles.collapsed : styles.expanded,
+      )}
     >
-      <div className="flex h-14 items-center justify-between border-b border-border px-3">
+      <div className={styles.header}>
         {!collapsed && (
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground">
-              <Sparkles className="h-4 w-4" />
+          <div className={styles.brand}>
+            <div className={styles.brandMark}>
+              <Sparkles className={styles.icon} />
             </div>
-            <span className="truncate text-sm font-bold">配置中心</span>
+            <span className={styles.title}>配置中心</span>
           </div>
         )}
-        <button className={iconButton} onClick={onToggle} aria-label={collapsed ? '展开配置中心' : '收起配置中心'}>
-          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+        <button className={styles.iconButton} onClick={onToggle} aria-label={collapsed ? '展开配置中心' : '收起配置中心'}>
+          {collapsed ? (
+            <ChevronRight className={styles.icon} />
+          ) : (
+            <ChevronLeft className={styles.icon} />
+          )}
         </button>
       </div>
 
       {collapsed ? (
-        <div className="flex flex-col items-center gap-3 py-4">
-          <button className={iconButton} aria-label="方舟 Coding Plan 配置">
-            <KeyRound className="h-4 w-4" />
+        <div className={styles.collapsedActions}>
+          <button className={styles.iconButton} aria-label="方舟 Coding Plan 配置">
+            <KeyRound className={styles.icon} />
           </button>
-          <button className={iconButton} aria-label="爬虫参数">
-            <Settings2 className="h-4 w-4" />
+          <button className={styles.iconButton} aria-label="爬虫参数">
+            <Settings2 className={styles.icon} />
           </button>
         </div>
       ) : (
-        <div className="flex-1 space-y-6 overflow-y-auto p-4">
-          <section className="space-y-3">
-            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <KeyRound className="h-3.5 w-3.5" />
+        <div className={styles.content}>
+          <section className={styles.section}>
+            <div className={styles.sectionTitle}>
+              <KeyRound className={styles.sectionIcon} />
               方舟 Coding Plan 配置
             </div>
             <Field label="API Key">
               <input
-                className="field"
+                className={styles.fieldControl}
                 type="password"
                 value={config.apiKey}
                 placeholder="方舟 API Key"
@@ -56,7 +60,7 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
             </Field>
             <Field label="Base URL">
               <input
-                className="field"
+                className={styles.fieldControl}
                 value={config.baseUrl}
                 placeholder="https://ark.cn-beijing.volces.com/api/coding/v3"
                 disabled={locked}
@@ -65,17 +69,17 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
             </Field>
             <Field label="模型">
               <input
-                className="field"
+                className={styles.fieldControl}
                 value={config.model}
                 placeholder="doubao-seed-2-0-pro-260215"
                 disabled={locked}
                 onChange={(event) => onChange(updateConfig(config, { model: event.target.value }))}
               />
-              <p className="text-[11px] text-muted-foreground">默认：Doubao Seed Pro 2.0 · Coding Plan</p>
+              <p className={styles.hint}>默认：Doubao Seed Pro 2.0 · Coding Plan</p>
             </Field>
             <Field label={`Temperature ${config.temperature.toFixed(1)}`}>
               <Slider.Root
-                className="relative flex h-5 touch-none select-none items-center"
+                className={styles.slider}
                 value={[config.temperature]}
                 min={0}
                 max={1}
@@ -83,25 +87,25 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
                 disabled={locked}
                 onValueChange={([temperature]) => onChange(updateConfig(config, { temperature }))}
               >
-                <Slider.Track className="relative h-2 grow overflow-hidden rounded-full bg-muted">
-                  <Slider.Range className="absolute h-full bg-foreground" />
+                <Slider.Track className={styles.sliderTrack}>
+                  <Slider.Range className={styles.sliderRange} />
                 </Slider.Track>
                 <Slider.Thumb
-                  className="block h-5 w-5 rounded-full border border-border bg-card shadow-sm outline-none focus:ring-4 focus:ring-brand-soft"
+                  className={styles.sliderThumb}
                   aria-label="Temperature"
                 />
               </Slider.Root>
             </Field>
           </section>
 
-          <section className="mt-6 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <Settings2 className="h-3.5 w-3.5" />
+          <section className={clsx(styles.section, styles.crawlerSection)}>
+            <div className={styles.sectionTitle}>
+              <Settings2 className={styles.sectionIcon} />
               爬虫参数
             </div>
             <Field label="最大笔记数">
               <input
-                className="field"
+                className={styles.fieldControl}
                 type="number"
                 min={1}
                 max={100}
@@ -112,7 +116,7 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
             </Field>
             <Field label="系统提示词">
               <textarea
-                className="field min-h-28 resize-none text-xs leading-relaxed"
+                className={clsx(styles.fieldControl, styles.textareaControl)}
                 value={config.systemPrompt}
                 disabled={locked}
                 onChange={(event) => onChange(updateConfig(config, { systemPrompt: event.target.value }))}
@@ -121,7 +125,7 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
           </section>
 
           <button
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-bold text-brand-foreground transition hover:bg-brand/90 disabled:opacity-60"
+            className={styles.saveButton}
             disabled={saving || locked}
             onClick={onSave}
           >

@@ -1,6 +1,4 @@
-@import "tailwindcss";
-
-@theme {
+:root {
   --color-background: oklch(1 0 0);
   --color-foreground: oklch(0.129 0.042 264.695);
   --color-card: oklch(1 0 0);
@@ -55,108 +53,14 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.prose-chat {
-  color: inherit;
+@keyframes app-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.prose-chat > :first-child {
-  margin-top: 0;
-}
-
-.prose-chat > :last-child {
-  margin-bottom: 0;
-}
-
-.prose-chat h1,
-.prose-chat h2,
-.prose-chat h3,
-.prose-chat h4 {
-  margin: 0.75rem 0 0.5rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.prose-chat h3 {
-  font-size: 0.98rem;
-}
-
-.prose-chat p,
-.prose-chat ul,
-.prose-chat ol {
-  margin: 0.45rem 0;
-}
-
-.prose-chat ul,
-.prose-chat ol {
-  padding-left: 1.25rem;
-}
-
-.prose-chat ul {
-  list-style: disc;
-}
-
-.prose-chat ol {
-  list-style: decimal;
-}
-
-.prose-chat table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 0.65rem 0;
-  overflow: hidden;
-  border-radius: 0.6rem;
-  font-size: 0.84rem;
-}
-
-.prose-chat th,
-.prose-chat td {
-  border: 1px solid #f1cbd2;
-  padding: 0.45rem 0.6rem;
-  text-align: left;
-  vertical-align: top;
-}
-
-.prose-chat th {
-  background: #ffe4eb;
-  color: #6b2037;
-  font-weight: 700;
-}
-
-.prose-chat code {
-  border-radius: 0.35rem;
-  background: #ffe4eb;
-  color: #b71848;
-  padding: 0.1rem 0.32rem;
-  font-size: 0.88em;
-}
-
-.prose-chat blockquote {
-  margin: 0.65rem 0;
-  border-left: 3px solid #e83f6f;
-  padding-left: 0.75rem;
-  color: #80656c;
-}
-
-.field {
-  width: 100%;
-  min-height: 2.5rem;
-  border-radius: 0.5rem;
-  border: 1px solid oklch(0.929 0.013 255.508);
-  background: #ffffff;
-  padding: 0.55rem 0.75rem;
-  color: oklch(0.129 0.042 264.695);
-  font-size: 0.875rem;
-  outline: none;
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.field:focus {
-  border-color: oklch(0.64 0.24 18);
-  box-shadow: 0 0 0 3px rgb(255 32 86 / 16%);
-}
-
-.field::placeholder {
-  color: oklch(0.554 0.046 257.417);
+@keyframes app-pulse {
+  50% {
+    opacity: 0.5;
+  }
 }

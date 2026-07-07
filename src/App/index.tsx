@@ -4,6 +4,7 @@ import { NoteDetailDialog } from '@/components/NoteDetailDialog'
 import { ResultsPanel } from '@/components/ResultsPanel'
 import { WorkLog } from '@/components/WorkLog'
 import { useAppController } from './hooks'
+import styles from './style.module.css'
 
 export default function App() {
   const {
@@ -24,7 +25,7 @@ export default function App() {
   } = useAppController()
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
+    <div className={styles.appShell}>
       <ConfigPanel
         collapsed={configCollapsed}
         config={config}
@@ -34,7 +35,7 @@ export default function App() {
         onSave={handleSaveConfig}
         onToggle={toggleConfigCollapsed}
       />
-      <main className="min-w-0 flex-1">
+      <main className={styles.appMain}>
         <WorkLog
           messages={workspace.messages}
           running={workspace.isRunning}

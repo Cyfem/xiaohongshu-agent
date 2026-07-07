@@ -2,7 +2,6 @@ import { transformAsync } from '@babel/core'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import tailwindcss from '@tailwindcss/vite'
 import electron from 'vite-plugin-electron/simple'
 
 const preloadEntry = fileURLToPath(new URL('./electron/preload.ts', import.meta.url))
@@ -35,7 +34,6 @@ function decoratorsBabelPlugin(): Plugin {
 export default defineConfig({
   plugins: [
     react(),
-    tailwindcss(),
     electron({
       main: {
         entry: 'electron/main.ts',

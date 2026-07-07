@@ -1,9 +1,11 @@
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import clsx from 'clsx'
 import { AlertTriangle, Bot, CheckCircle2, ImageIcon, Loader2, User } from 'lucide-react'
 import { NoteCard } from '@/components/NoteCard'
 import { LoginQrCard } from '../LoginQrCard'
 import type { TaskEvent, XhsNote } from '@/types/xhs-agent'
+import styles from './style.module.css'
 
 interface MessageBubbleProps {
   message: TaskEvent
@@ -19,81 +21,92 @@ export function MessageBubble({ message, onImageClick, onNoteClick }: MessageBub
     const isWarning = message.status === 'warning'
     return (
       <div
-        className={`flex items-center gap-2 rounded-lg border border-dashed px-4 py-2 text-xs ${
-          isWarning
-            ? 'border-[#f1c36d] bg-[#fff7e6] text-[#8a5a00]'
-            : 'border-border bg-card/70 text-muted-foreground'
-        }`}
+        className={clsx(
+          styles.systemMessage,
+          isWarning && styles.warning,
+        )}
       >
         {message.status === 'running' || message.status === 'retrying' ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+          <Loader2
+            className={clsx(
+              styles.systemIcon,
+              styles.brandIcon,
+              styles.spinning,
+            )}
+          />
         ) : isWarning ? (
-          <AlertTriangle className="h-3.5 w-3.5 text-[#ad7a00]" />
+          <AlertTriangle
+            className={clsx(
+              styles.systemIcon,
+              styles.warningIcon,
+            )}
+          />
         ) : message.status === 'done' ? (
-          <CheckCircle2 className="h-3.5 w-3.5 text-[#148052]" />
+          <CheckCircle2 className={clsx(styles.systemIcon, styles.doneIcon)} />
         ) : (
-          <ImageIcon className="h-3.5 w-3.5 text-accent" />
+          <ImageIcon className={clsx(styles.systemIcon, styles.accentIcon)} />
         )}
-        <span className="min-w-0 flex-1">{message.text}</span>
-        <span className="shrink-0">{message.timestamp}</span>
+        <span className={styles.systemText}>{message.text}</span>
+        <span className={styles.systemTime}>{message.timestamp}</span>
       </div>
     )
   }
 
   return (
-    <div className={`flex gap-3 ${isUser ? 'flex-row-reverse' : ''}`}>
+    <div className={clsx(styles.messageBubble, isUser && styles.userBubble)}>
       <div
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-          isUser ? 'bg-muted text-foreground' : 'bg-brand text-brand-foreground'
-        }`}
+        className={clsx(
+          styles.avatar,
+          isUser ? styles.userAvatar : styles.agentAvatar,
+        )}
       >
-        {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+        {isUser ? <User className={styles.avatarIcon} /> : <Bot className={styles.avatarIcon} />}
       </div>
-      <div className={`min-w-0 flex-1 space-y-2 ${isUser ? 'flex flex-col items-end' : ''}`}>
+      <div className={clsx(styles.content, isUser && styles.userContent)}>
         {message.text && (
           <div
-            className={`inline-block max-w-full whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-              isUser ? 'bg-brand text-brand-foreground' : 'bg-muted'
-            }`}
+            className={clsx(
+              styles.text,
+              isUser ? styles.userText : styles.agentText,
+            )}
           >
             {message.text}
           </div>
         )}
         {message.markdown && (
-          <div className="prose-chat rounded-2xl bg-muted px-4 py-3 text-sm leading-relaxed">
+          <div className={styles.markdown}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.markdown}</ReactMarkdown>
           </div>
         )}
         {message.html && (
-          <div className="overflow-hidden rounded-2xl" dangerouslySetInnerHTML={{ __html: message.html }} />
+          <div className={styles.htmlContent} dangerouslySetInnerHTML={{ __html: message.html }} />
         )}
         {message.images?.length ? (
-          <div className="flex flex-wrap gap-2">
+          <div className={styles.images}>
             {message.images.map((image) => (
               <button
                 key={image.url}
                 onClick={() => onImageClick(image.url)}
-                className="group overflow-hidden rounded-lg border border-border bg-muted transition hover:ring-2 hover:ring-brand/50"
-                style={{ width: 138, height: 178 }}
+                className={styles.imageButton}
               >
                 <img
                   src={image.url}
                   alt={image.alt ?? ''}
-                  className="h-full w-full object-cover transition group-hover:scale-105"
+                  className={styles.image}
                 />
               </button>
             ))}
           </div>
         ) : null}
         {message.notes?.length ? (
-          <div className="grid max-w-md grid-cols-2 gap-3">
+          <div className={styles.notes}>
             {message.notes.map((note) => (
               <NoteCard key={note.id} note={note} onClick={() => onNoteClick(note)} />
             ))}
           </div>
         ) : null}
         {message.xhsLoginQr ? <LoginQrCard qrCode={message.xhsLoginQr} /> : null}
-        <div className="text-[10px] text-muted-foreground">{message.timestamp}</div>
+        <div className={styles.timestamp}>{message.timestamp}</div>
       </div>
     </div>
   )

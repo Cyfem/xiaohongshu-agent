@@ -1,5 +1,6 @@
 import * as Tabs from '@radix-ui/react-tabs'
 import type { ReactNode } from 'react'
+import styles from './style.module.css'
 
 interface TabTriggerProps {
   value: string
@@ -10,7 +11,7 @@ export function TabTrigger({ value, children }: TabTriggerProps) {
   return (
     <Tabs.Trigger
       value={value}
-      className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground outline-none transition data-[state=active]:bg-card data-[state=active]:text-brand data-[state=active]:shadow-sm"
+      className={styles.tabTrigger}
     >
       {children}
     </Tabs.Trigger>

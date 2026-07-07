@@ -6,7 +6,7 @@
 
 总体技术构成：
 
-- 渲染层：Vite、React 18、TypeScript、Tailwind CSS 4、Radix UI、lucide-react。
+- 渲染层：Vite、React 18、TypeScript、CSS Modules + 原生 CSS nesting、Radix UI、lucide-react。
 - 桌面层：Electron 30、`vite-plugin-electron/simple`、Electron `safeStorage`。
 - Agent 层：`@ruixutong.manee/agent-framework`、OpenAI 兼容 Chat Model，默认接入方舟 Coding Plan endpoint。
 - 小红书工具层：Playwright 驱动的小红书登录、搜索、列表、详情和主页读取工具。
@@ -19,7 +19,7 @@
 | 路径 | 类型 | 职责 | 技术栈 / 关键点 | 详细文档 |
 | --- | --- | --- | --- | --- |
 | `README.md` | 用户入口文档 | 简要说明应用能力、开发和验证命令 | 中文 quick start | [README.md](README.md) |
-| `src/` | 渲染层模块 | React 工作台 UI、配置面板、消息流、结果面板、详情弹窗、浏览器 fallback API | Vite、React、Tailwind、Radix UI、`@/*` alias | 本文件 |
+| `src/` | 渲染层模块 | React 工作台 UI、配置面板、消息流、结果面板、详情弹窗、浏览器 fallback API | Vite、React、CSS Modules、Radix UI、`@/*` alias | 本文件 |
 | `src/App/` | 页面组合模块 | 组合三栏布局、弹窗和页面级 hook | `useAppController` 拆分为小 hook | 本文件 |
 | `src/components/` | UI 组件模块 | 按组件名目录组织 `index.tsx`、局部 `hooks.ts`、`helper.ts`、`constant.ts` 和私有子组件 | 组件 props 从 `src/types/components.d.ts` 引入 | 本文件 |
 | `src/types/` | 共享类型模块 | 存放共享领域模型、API 契约和跨模块组件 props | `xhs-agent.d.ts`、`components.d.ts` | 本文件 |
@@ -27,7 +27,7 @@
 | `electron/` | Electron 主进程模块 | 窗口创建、IPC、配置保存、workspace 队列、Agent 执行、XHS cookies 持久化 | Electron、safeStorage、Playwright、Agent framework | 本文件 |
 | `electron/xhs-sdk/` | 小红书工具模块 | Playwright 小红书页面操作和类型定义 | 登录、搜索、列表、详情、主页、工具封装 | 本文件 |
 | `tests/` | 自动测试模块 | 验证 workspace 安全、Agent 候选状态和 XHS SDK 行为 | Vitest | 本文件 |
-| `vite.config.ts` | 构建配置 | 配置 React、Tailwind、Electron main/preload 构建和 `@` alias | Vite、vite-plugin-electron、Babel decorators plugin | 本文件 |
+| `vite.config.ts` | 构建配置 | 配置 React、Electron main/preload 构建和 `@` alias | Vite、vite-plugin-electron、Babel decorators plugin | 本文件 |
 | `vitest.config.ts` | 测试配置 | 配置 Vitest 和 decorator transform | Vitest、Babel | 本文件 |
 | `electron-builder.json5` | 打包配置 | Electron Builder 应用标识和产物配置 | electron-builder | 本文件 |
 

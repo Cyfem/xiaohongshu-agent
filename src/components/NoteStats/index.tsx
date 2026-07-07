@@ -1,17 +1,18 @@
 import { Bookmark, Heart, MessageCircle } from 'lucide-react'
 import type { NoteStatsProps } from '@/types/components'
+import styles from './style.module.css'
 
 export function NoteStats({ note }: NoteStatsProps) {
   return (
-    <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
-      <span className="flex items-center gap-1">
-        <Heart className="h-4 w-4 text-brand" /> {note.likes}
+    <div className={styles.noteStats}>
+      <span className={styles.item}>
+        <Heart className={styles.likesIcon} /> {note.likes}
       </span>
-      <span className="flex items-center gap-1">
-        <MessageCircle className="h-4 w-4 text-accent" /> {note.comments}
+      <span className={styles.item}>
+        <MessageCircle className={styles.commentsIcon} /> {note.comments}
       </span>
-      <span className="flex items-center gap-1">
-        <Bookmark className="h-4 w-4 text-[#ad7a00]" /> {note.saves}
+      <span className={styles.item}>
+        <Bookmark className={styles.savesIcon} /> {note.saves}
       </span>
     </div>
   )
