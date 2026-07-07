@@ -1,11 +1,5 @@
-import {
-  DEFAULT_AGENT_CONFIG,
-  EMPTY_WORKSPACE_STATE,
-  type AgentConfig,
-  type TaskEvent,
-  type WorkspaceState,
-  type XhsAgentApi,
-} from '@/shared/types'
+import { DEFAULT_AGENT_CONFIG, EMPTY_WORKSPACE_STATE } from '@/shared/constant'
+import type { AgentConfig, TaskEvent, WorkspaceState, XhsAgentApi } from '@/types/xhs-agent'
 
 let browserConfig: AgentConfig = DEFAULT_AGENT_CONFIG
 let browserState: WorkspaceState = EMPTY_WORKSPACE_STATE

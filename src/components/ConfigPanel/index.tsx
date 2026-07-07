@@ -1,26 +1,11 @@
 import * as Slider from '@radix-ui/react-slider'
 import { ChevronLeft, ChevronRight, KeyRound, Settings2, Sparkles } from 'lucide-react'
-import type { AgentConfig } from '@/shared/types'
-
-interface ConfigPanelProps {
-  collapsed: boolean
-  config: AgentConfig
-  saving: boolean
-  locked: boolean
-  onChange: (config: AgentConfig) => void
-  onSave: () => void
-  onToggle: () => void
-}
+import { Field } from './components/Field'
+import { updateConfig } from './helper'
+import type { ConfigPanelProps } from '@/types/components'
 
 const iconButton =
   'inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-brand-soft hover:text-brand'
-
-function updateConfig(config: AgentConfig, patch: Partial<AgentConfig>) {
-  return {
-    ...config,
-    ...patch,
-  }
-}
 
 export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSave, onToggle }: ConfigPanelProps) {
   return (
@@ -145,14 +130,5 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
         </div>
       )}
     </aside>
-  )
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block space-y-2">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      {children}
-    </label>
   )
 }

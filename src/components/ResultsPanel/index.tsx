@@ -1,14 +1,10 @@
 import * as ScrollArea from '@radix-ui/react-scroll-area'
 import * as Tabs from '@radix-ui/react-tabs'
-import { Bookmark, Heart, ImageIcon, MessageCircle } from 'lucide-react'
-import type { WorkImage, XhsNote } from '@/shared/types'
-
-interface ResultsPanelProps {
-  notes: XhsNote[]
-  images: WorkImage[]
-  onNoteClick: (note: XhsNote) => void
-  onImageClick: (url: string) => void
-}
+import { Bookmark, ImageIcon } from 'lucide-react'
+import { NoteCard } from '@/components/NoteCard'
+import { EmptyState } from './components/EmptyState'
+import { TabTrigger } from './components/TabTrigger'
+import type { ResultsPanelProps } from '@/types/components'
 
 export function ResultsPanel({ notes, images, onNoteClick, onImageClick }: ResultsPanelProps) {
   return (
@@ -70,67 +66,5 @@ export function ResultsPanel({ notes, images, onNoteClick, onImageClick }: Resul
         </Tabs.Content>
       </Tabs.Root>
     </aside>
-  )
-}
-
-export function NoteCard({ note, onClick }: { note: XhsNote; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className="group flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition hover:shadow-md"
-    >
-      <div className="overflow-hidden bg-muted">
-        <img src={note.cover} alt={note.title} className="w-full object-cover transition group-hover:scale-105" />
-      </div>
-      <div className="space-y-2 p-2.5">
-        <p className="line-clamp-2 text-xs font-medium leading-snug">{note.title}</p>
-        <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-          <div className="flex min-w-0 items-center gap-1">
-            <img src={note.avatar} className="h-4 w-4 shrink-0 rounded-full" alt="" />
-            <span className="truncate">{note.author}</span>
-          </div>
-          <span className="flex shrink-0 items-center gap-0.5">
-            <Heart className="h-3 w-3" />
-            {note.likes}
-          </span>
-        </div>
-      </div>
-    </button>
-  )
-}
-
-export function NoteStats({ note }: { note: XhsNote }) {
-  return (
-    <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
-      <span className="flex items-center gap-1">
-        <Heart className="h-4 w-4 text-brand" /> {note.likes}
-      </span>
-      <span className="flex items-center gap-1">
-        <MessageCircle className="h-4 w-4 text-accent" /> {note.comments}
-      </span>
-      <span className="flex items-center gap-1">
-        <Bookmark className="h-4 w-4 text-[#ad7a00]" /> {note.saves}
-      </span>
-    </div>
-  )
-}
-
-function TabTrigger({ value, children }: { value: string; children: React.ReactNode }) {
-  return (
-    <Tabs.Trigger
-      value={value}
-      className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground outline-none transition data-[state=active]:bg-card data-[state=active]:text-brand data-[state=active]:shadow-sm"
-    >
-      {children}
-    </Tabs.Trigger>
-  )
-}
-
-function EmptyState({ icon, text }: { icon: React.ReactNode; text: string }) {
-  return (
-    <div className="mx-4 flex min-h-60 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/60 px-6 text-center text-sm text-muted-foreground">
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg bg-brand-soft text-brand">{icon}</div>
-      {text}
-    </div>
   )
 }
