@@ -4,6 +4,7 @@ import { NoteStats } from '@/components/NoteStats'
 import type { NoteDetailDialogProps } from '@/types/components'
 import styles from './style.module.css'
 
+/** 展示单篇精选笔记的正文、图片和评论摘录。 */
 export function NoteDetailDialog({ note, onClose, onImageClick }: NoteDetailDialogProps) {
   return (
     <Dialog.Root open={Boolean(note)} onOpenChange={(open) => !open && onClose()}>
@@ -27,6 +28,7 @@ export function NoteDetailDialog({ note, onClose, onImageClick }: NoteDetailDial
               <div className={styles.body}>
                 <div className={styles.galleryPane}>
                   <div className={styles.gallery}>
+                    {/* 图片点击只打开预览浮层，弹窗本身继续保持打开状态。 */}
                     {note.images.map((image) => (
                       <button
                         key={image}

@@ -14,27 +14,32 @@ import {
 } from './xhs-agent.js'
 import { XhsTool } from './xhs-sdk/index.js'
 
+/** 主进程持久化敏感值时使用的加解密适配器。 */
 export interface SecretCodec {
   available(): boolean
   encrypt(value: string): string | undefined
   decrypt(value: string): string | undefined
 }
 
+/** 任务配置快照的持久化形态，不包含明文 API Key。 */
 interface PersistedConfigSnapshot extends Omit<AgentConfig, 'apiKey'> {
   encryptedApiKey?: string
 }
 
+/** 创建配置快照后的持久化结果和安全存储 warning。 */
 interface PersistedConfigSnapshotResult {
   config: PersistedConfigSnapshot
   warnings: string[]
 }
 
+/** 小红书 cookie 持久化决策，调用方据此写入、清理或提示用户。 */
 interface PersistedCookieSnapshotResult {
   encryptedXhsCookies?: string
   shouldClear: boolean
   shouldWarn: boolean
 }
 
+/** 已进入 workspace 队列的任务请求，携带提交时的配置快照。 */
 interface PersistedQueuedRequest {
   taskId: string
   query: string
@@ -42,6 +47,7 @@ interface PersistedQueuedRequest {
   config: PersistedConfigSnapshot
 }
 
+/** 已完成并提交到稳定历史中的 Agent 状态。 */
 interface CommittedWorkspaceState {
   timeline: TaskEvent[]
   workingState: AgentWorkingState
@@ -49,6 +55,7 @@ interface CommittedWorkspaceState {
   history: OpenAIChatContext[]
 }
 
+/** workspace 持久化文件的当前版本结构。 */
 interface PersistedWorkspaceStateV1 {
   version: 1
   committed: CommittedWorkspaceState
@@ -60,12 +67,14 @@ interface PersistedWorkspaceStateV1 {
   encryptedXhsCookies?: string
 }
 
+/** 创建 workspace service 所需的运行时依赖。 */
 interface WorkspaceServiceOptions {
   statePath: string
   secrets: SecretCodec
   onState: (state: WorkspaceState) => void
 }
 
+/** 串行管理分析任务、workspace 快照、Agent 生命周期和安全持久化。 */
 export class WorkspaceService {
   #statePath: string
   #secrets: SecretCodec
@@ -78,6 +87,7 @@ export class WorkspaceService {
   #saveChain: Promise<void> = Promise.resolve()
   #reportedUnsafeStorage = false
 
+  /** 构造函数只接收已加载状态和已初始化工具，外部通过 `create` 进入。 */
   private constructor(
     options: WorkspaceServiceOptions,
     state: PersistedWorkspaceStateV1,
@@ -90,6 +100,7 @@ export class WorkspaceService {
     this.#xhsTool = xhsTool
   }
 
+  /** 从磁盘恢复 workspace，并在存在中断任务时安排自动重试。 */
   static async create(options: WorkspaceServiceOptions): Promise<WorkspaceService> {
     const state = await loadState(options.statePath)
     const cookies = readCookies(state.encryptedXhsCookies, options.secrets)
@@ -103,6 +114,7 @@ export class WorkspaceService {
     )
 
     if (state.runtime.activeRequest) {
+      // 重启后旧二维码已不可继续使用，先过期再追加重试提示。
       service.#expirePendingLoginQrEvents()
       service.#appendRuntimeEvent(
         state.runtime.activeRequest.taskId,
@@ -114,16 +126,20 @@ export class WorkspaceService {
     }
 
     queueMicrotask(() => {
+      // 让 create 先返回 service，再异步恢复或继续队列执行。
       void service.#drainQueue()
     })
     return service
   }
 
+  /** 只要存在运行中或排队任务，就禁止修改 Agent 配置。 */
   isConfigLocked(): boolean {
     return Boolean(this.#state.runtime.activeRequest || this.#state.runtime.queuedRequests.length > 0)
   }
 
+  /** 生成渲染层可直接展示的 workspace 快照。 */
   getSnapshot(): WorkspaceState {
+    // 运行中优先展示活跃 working state，任务未运行时展示最近已提交结果。
     const displayState = this.#activeWorkingState ?? this.#state.committed.workingState
     return {
       messages: [...this.#state.committed.timeline, ...this.#state.runtime.interruptedTimeline],
@@ -135,12 +151,14 @@ export class WorkspaceService {
     }
   }
 
+  /** 将一次用户分析请求入队，并保存提交时的配置或继承队列中的配置。 */
   async enqueueAnalysis(request: AnalysisRequest, warnings: string[] = []): Promise<{ taskId: string }> {
     const query = request.query.trim()
     if (!query) throw new Error('请输入分析需求。')
 
     const taskId = randomUUID()
     const inherited = this.#state.runtime.activeRequest ?? this.#state.runtime.queuedRequests[0]
+    // 队列非空时后续任务继承首个任务配置，避免排队期间配置漂移。
     const snapshot = inherited
       ? { config: inherited.config, warnings: [] }
       : persistConfigSnapshot(request.config, this.#secrets)
@@ -153,6 +171,7 @@ export class WorkspaceService {
     }
 
     if (inherited) {
+      // API Key 可能只在内存中，继承配置时也要继承对应的临时密钥。
       const inheritedKey = this.#volatileApiKeys.get(inherited.taskId)
       if (inheritedKey) this.#volatileApiKeys.set(taskId, inheritedKey)
     } else if (request.config.apiKey) {
@@ -161,6 +180,7 @@ export class WorkspaceService {
 
     this.#state.runtime.queuedRequests.push(queued)
     this.#appendRuntimeEvent(taskId, 'user', query, 'queued')
+    // 主进程和 workspace 快照各自产生的 warning 去重后写入同一任务时间线。
     for (const warning of uniqueWarnings([...warnings, ...snapshot.warnings])) {
       this.#appendRuntimeEvent(taskId, 'system', warning, 'warning')
     }
@@ -170,6 +190,7 @@ export class WorkspaceService {
     return { taskId }
   }
 
+  /** 串行消费 active 和 queued 请求，确保同一时间只有一个 Agent 在运行。 */
   async #drainQueue(): Promise<void> {
     if (this.#executing) return
     this.#executing = true
@@ -179,6 +200,7 @@ export class WorkspaceService {
         if (!this.#state.runtime.activeRequest) {
           const next = this.#state.runtime.queuedRequests.shift()
           if (!next) break
+          // 从 queued 切到 active 后立刻保存，应用崩溃时可恢复该任务。
           this.#state.runtime.activeRequest = next
           this.#appendRuntimeEvent(next.taskId, 'system', '任务开始执行。', 'running')
           await this.#save()
@@ -195,7 +217,9 @@ export class WorkspaceService {
     }
   }
 
+  /** 执行单个队列任务，并在成功时提交上下文和 working state。 */
   async #executeTask(request: PersistedQueuedRequest): Promise<void> {
+    // 任务运行中的结果先写入活跃 working state，成功完成后再提交到稳定历史。
     this.#activeWorkingState = cloneWorkingState(this.#state.committed.workingState)
     this.#notify()
 
@@ -235,6 +259,7 @@ export class WorkspaceService {
         workingState: this.#activeWorkingState,
         emit: (event) => {
           this.#state.runtime.interruptedTimeline.push(event)
+          // Agent 事件即时持久化，应用退出后可以展示失败前的完整过程。
           void this.#save()
           this.#notify()
         },
@@ -256,6 +281,7 @@ export class WorkspaceService {
       await agent.agent(request.query)
       this.#expirePendingLoginQrEvents()
 
+      // 只有 Agent 正常结束后才把 runtime timeline 合并到 committed 历史。
       this.#state.committed = {
         timeline: [...this.#state.committed.timeline, ...this.#state.runtime.interruptedTimeline],
         workingState: cloneWorkingState(this.#activeWorkingState),
@@ -271,6 +297,7 @@ export class WorkspaceService {
         'failed',
       )
     } finally {
+      // 不论成功或失败，当前任务都要释放 active 状态，让后续队列继续推进。
       this.#volatileApiKeys.delete(request.taskId)
       this.#state.runtime.activeRequest = undefined
       this.#activeWorkingState = undefined
@@ -279,6 +306,7 @@ export class WorkspaceService {
     }
   }
 
+  /** 将持久化配置快照还原为 Agent 运行配置。 */
   #materializeConfig(request: PersistedQueuedRequest): AgentConfig {
     return {
       ...request.config,
@@ -290,6 +318,7 @@ export class WorkspaceService {
     }
   }
 
+  /** 保存或清理小红书 cookie，安全存储不可用时只提示一次。 */
   async #persistCookies(cookies: Cookie[], taskId: string): Promise<void> {
     if (cookies.length === 0) {
       delete this.#state.encryptedXhsCookies
@@ -299,6 +328,7 @@ export class WorkspaceService {
 
     const persistence = persistCookieSnapshot(cookies, this.#secrets)
     if (persistence.shouldClear) {
+      // 不能加密时清理落盘 cookie，避免把登录态以明文形式持久化。
       delete this.#state.encryptedXhsCookies
     }
     if (persistence.encryptedXhsCookies) {
@@ -316,6 +346,7 @@ export class WorkspaceService {
     await this.#save()
   }
 
+  /** 将 active 与 queued 请求整理成渲染层队列摘要。 */
   #queueSnapshot(): QueuedTaskState[] {
     const active = this.#state.runtime.activeRequest
     return [
@@ -338,6 +369,7 @@ export class WorkspaceService {
     ]
   }
 
+  /** 追加一条运行期系统或用户事件，等待后续保存和广播。 */
   #appendRuntimeEvent(
     taskId: string,
     role: TaskEvent['role'],
@@ -354,25 +386,30 @@ export class WorkspaceService {
     })
   }
 
+  /** 按 eventId 更新运行期事件，用于二维码状态等局部变化。 */
   #patchRuntimeEvent(eventId: string, patch: TaskEventPatch): void {
     this.#state.runtime.interruptedTimeline = patchTaskEvents(this.#state.runtime.interruptedTimeline, eventId, patch)
   }
 
+  /** 让所有仍在等待或已扫码的二维码事件过期，避免重启后展示不可用二维码。 */
   #expirePendingLoginQrEvents(): void {
     this.#state.committed.timeline = expirePendingLoginQrEvents(this.#state.committed.timeline)
     this.#state.runtime.interruptedTimeline = expirePendingLoginQrEvents(this.#state.runtime.interruptedTimeline)
   }
 
+  /** 将最新 workspace 快照广播给渲染层。 */
   #notify(): void {
     this.#onState(this.getSnapshot())
   }
 
+  /** 串行化写入 workspace 文件，避免并发事件覆盖彼此。 */
   #save(): Promise<void> {
     this.#saveChain = this.#saveChain.then(() => writeState(this.#statePath, this.#state))
     return this.#saveChain
   }
 }
 
+/** 创建一个没有历史消息、候选结果和运行队列的 workspace 初始状态。 */
 function createInitialState(): PersistedWorkspaceStateV1 {
   return {
     version: 1,
@@ -389,6 +426,7 @@ function createInitialState(): PersistedWorkspaceStateV1 {
   }
 }
 
+/** 从磁盘读取 workspace，缺失或损坏时退回干净状态。 */
 async function loadState(statePath: string): Promise<PersistedWorkspaceStateV1> {
   try {
     const raw = await readFile(statePath, 'utf8')
@@ -402,6 +440,7 @@ async function loadState(statePath: string): Promise<PersistedWorkspaceStateV1> 
   return createInitialState()
 }
 
+/** 以临时文件加 rename 的方式写入 workspace，降低半写入 JSON 风险。 */
 async function writeState(statePath: string, state: PersistedWorkspaceStateV1): Promise<void> {
   const temporaryPath = `${statePath}.tmp`
   await mkdir(path.dirname(statePath), { recursive: true })
@@ -409,6 +448,7 @@ async function writeState(statePath: string, state: PersistedWorkspaceStateV1): 
   await rename(temporaryPath, statePath)
 }
 
+/** 为入队任务创建可持久化配置快照，并在 API Key 无法加密时返回 warning。 */
 export function persistConfigSnapshot(config: AgentConfig, secrets: SecretCodec): PersistedConfigSnapshotResult {
   const { apiKey, ...rest } = config
   const encryptedApiKey = apiKey.trim() ? secrets.encrypt(apiKey.trim()) : undefined
@@ -425,6 +465,7 @@ export function persistConfigSnapshot(config: AgentConfig, secrets: SecretCodec)
   }
 }
 
+/** 为小红书 cookie 创建安全持久化决策，禁止明文保存登录态。 */
 export function persistCookieSnapshot(cookies: Cookie[], secrets: SecretCodec): PersistedCookieSnapshotResult {
   if (cookies.length === 0) {
     return { shouldClear: true, shouldWarn: false }
@@ -436,10 +477,12 @@ export function persistCookieSnapshot(cookies: Cookie[], secrets: SecretCodec): 
     : { shouldClear: true, shouldWarn: true }
 }
 
+/** 去除空 warning 和重复 warning，避免同一任务出现重复系统提示。 */
 function uniqueWarnings(warnings: string[]): string[] {
   return [...new Set(warnings.filter(Boolean))]
 }
 
+/** 按 eventId 合并工作台事件补丁，二维码载荷使用浅合并保留原图和标题。 */
 export function patchTaskEvents(events: TaskEvent[], eventId: string, patch: TaskEventPatch): TaskEvent[] {
   return events.map((event) =>
     event.eventId === eventId
@@ -458,6 +501,7 @@ export function patchTaskEvents(events: TaskEvent[], eventId: string, patch: Tas
   )
 }
 
+/** 将仍处于等待中的登录二维码事件标记为过期。 */
 export function expirePendingLoginQrEvents(events: TaskEvent[]): TaskEvent[] {
   return events.map((event) => {
     if (!event.xhsLoginQr || !['waiting', 'scanned'].includes(event.xhsLoginQr.status)) {
@@ -475,6 +519,7 @@ export function expirePendingLoginQrEvents(events: TaskEvent[]): TaskEvent[] {
   })
 }
 
+/** 解密并解析持久化的小红书 cookie，失败时返回空登录态。 */
 function readCookies(encrypted: string | undefined, secrets: SecretCodec): Cookie[] {
   if (!encrypted) return []
   try {
@@ -485,6 +530,7 @@ function readCookies(encrypted: string | undefined, secrets: SecretCodec): Cooki
   }
 }
 
+/** 生成用于工作台时间线展示的本地时间。 */
 function formatTimestamp(): string {
   return new Date().toLocaleTimeString('zh-CN', {
     hour: '2-digit',
@@ -493,6 +539,7 @@ function formatTimestamp(): string {
   })
 }
 
+/** 将未知异常转换为可写入工作台消息的文本。 */
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }

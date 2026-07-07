@@ -2,6 +2,7 @@ import { Heart } from 'lucide-react'
 import type { NoteCardProps } from '@/types/components'
 import styles from './style.module.css'
 
+/** 可复用笔记摘要卡片，用于工作台消息和右侧结果面板。 */
 export function NoteCard({ note, onClick }: NoteCardProps) {
   return (
     <button

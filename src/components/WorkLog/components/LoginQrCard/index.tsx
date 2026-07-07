@@ -8,6 +8,7 @@ interface LoginQrCardProps {
   qrCode: XhsLoginQrCode
 }
 
+/** 展示 Agent 登录小红书时生成的二维码和当前扫码状态。 */
 export function LoginQrCard({ qrCode }: LoginQrCardProps) {
   const currentStatus = LOGIN_QR_STATUS_VIEW[qrCode.status]
 

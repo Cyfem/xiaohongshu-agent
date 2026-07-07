@@ -13,12 +13,14 @@ interface MessageBubbleProps {
   onNoteClick: (note: XhsNote) => void
 }
 
+/** 按消息角色和载荷类型渲染用户、Agent、系统提示和登录二维码。 */
 export function MessageBubble({ message, onImageClick, onNoteClick }: MessageBubbleProps) {
   const isUser = message.role === 'user'
   const isSystem = message.role === 'system'
 
   if (isSystem) {
     const isWarning = message.status === 'warning'
+    // 系统消息使用横条样式，避免混入用户/Agent 对话气泡的头像结构。
     return (
       <div
         className={clsx(
@@ -79,6 +81,7 @@ export function MessageBubble({ message, onImageClick, onNoteClick }: MessageBub
           </div>
         )}
         {message.html && (
+          // html 来自主进程受控事件，目前只用于本地生成的展示片段。
           <div className={styles.htmlContent} dangerouslySetInnerHTML={{ __html: message.html }} />
         )}
         {message.images?.length ? (

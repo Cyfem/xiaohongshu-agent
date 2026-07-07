@@ -6,6 +6,7 @@ interface FieldProps {
   children: ReactNode
 }
 
+/** 配置面板中的统一字段容器，保持 label 与输入控件的视觉结构一致。 */
 export function Field({ label, children }: FieldProps) {
   return (
     <label className={styles.field}>

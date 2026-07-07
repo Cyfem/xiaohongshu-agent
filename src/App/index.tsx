@@ -6,6 +6,7 @@ import { WorkLog } from '@/components/WorkLog'
 import { useAppController } from './hooks'
 import styles from './style.module.css'
 
+/** 组合三栏工作台和弹窗容器，业务状态编排交给 `useAppController`。 */
 export default function App() {
   const {
     activeNote,

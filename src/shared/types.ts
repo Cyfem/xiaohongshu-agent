@@ -1,3 +1,4 @@
+/** 旧导入路径兼容出口；新代码优先从 `src/types/**` 和 `src/shared/constant` 导入。 */
 export type {
   AgentConfig,
   AnalysisRequest,

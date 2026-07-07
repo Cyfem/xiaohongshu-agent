@@ -10,20 +10,24 @@ import type { Cookie } from 'playwright'
 import type { TaskEvent, TaskEventPatch, WorkImage, XhsComment, XhsLoginQrCode, XhsNote } from '../src/shared/types'
 import { XhsTool, type Feed, type FeedDetailResponse, type UserProfileResponse } from './xhs-sdk/index.js'
 
+/** Agent 内部候选笔记，保留后续读取详情和作者主页所需的小红书令牌。 */
 export interface CandidateNote extends XhsNote {
   xsecToken: string
   userId?: string
 }
 
+/** Agent 内部候选图片，记录来源笔记以便结果区和详情链路关联。 */
 export interface CandidateImage extends WorkImage {
   feedId: string
 }
 
+/** 右侧结果区当前选中的候选 ID 集合。 */
 export interface ResultSelectionState {
   noteIds: string[]
   imageIds: string[]
 }
 
+/** 单个 Agent 任务运行期间维护的候选池和精选结果。 */
 export interface AgentWorkingState {
   candidateNotes: Record<string, CandidateNote>
   candidateImages: Record<string, CandidateImage>
@@ -42,6 +46,7 @@ interface XiaohongshuAgentOptions extends AgentOptions<OpenAIChatProtocol> {
   persistCookies: (cookies: Cookie[]) => Promise<void>
 }
 
+/** update-results 工具的参数约束，要求至少更新笔记或图片中的一类结果。 */
 const resultUpdateSchema = z
   .object({
     notes: z
@@ -61,6 +66,7 @@ const resultUpdateSchema = z
     message: 'notes or images is required',
   })
 
+/** 工具调用在工作台系统消息中的中文标签。 */
 const toolLabels: Record<string, string> = {
   'xhs-login': '获取小红书登录状态或二维码',
   'xhs-wait-for-login': '等待扫码登录完成',
@@ -77,7 +83,9 @@ const toolLabels: Record<string, string> = {
   'end-agent': '完成任务',
 }
 
+/** 把 Agent framework 工具调用映射到小红书浏览器工具和 workspace 事件。 */
 export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
+  /** 当前任务的候选池和右侧结果选择，运行中会被工具持续更新。 */
   readonly workingState: AgentWorkingState
 
   #xhsTool: XhsTool
@@ -90,6 +98,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
   #persistCookies: XiaohongshuAgentOptions['persistCookies']
   #latestLoginQrEvent: TaskEvent | undefined
 
+  /** 注入小红书工具、workspace 回调和 Agent framework 所需的模型上下文。 */
   constructor(options: XiaohongshuAgentOptions) {
     const {
       xhsTool,
@@ -117,6 +126,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     this.#wireEvents()
   }
 
+  /** 检查或启动扫码登录；未登录时把二维码事件推送到工作台。 */
   @Tool({
     name: 'xhs-login',
     description: '启动小红书扫码登录。如果已经登录则直接返回当前登录状态；否则把二维码展示到工作台。',
@@ -136,6 +146,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
       }
     }
 
+    // 新二维码出现前先让旧二维码过期，避免工作台同时展示多个可扫码状态。
     this.#patchLatestLoginQr('expired')
     this.#expirePendingLoginQrEvents()
     this.#latestLoginQrEvent = this.#emitEvent({
@@ -159,6 +170,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
+  /** 等待最近一次二维码登录完成，并把登录结果同步回工作台二维码卡片。 */
   @Tool({
     name: 'xhs-wait-for-login',
     description: '在二维码已经展示给用户后等待扫码登录完成。',
@@ -179,6 +191,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
+  /** 返回当前小红书 cookie 是否仍对应已登录账户。 */
   @Tool({
     name: 'xhs-status',
     description: '检查当前小红书登录状态。',
@@ -188,6 +201,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     return { isLoggedIn: status.is_logged_in, username: status.username }
   }
 
+  /** 清除小红书登录态，并通过通用调用包装持久化 cookie 变化。 */
   @Tool({
     name: 'xhs-logout',
     description: '退出小红书并清除当前桌面应用保存的登录状态。',
@@ -197,6 +211,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     return { ...result }
   }
 
+  /** 读取首页信息流，并把可用笔记登记到候选池。 */
   @Tool({
     name: 'xhs-list',
     description: '读取当前小红书首页信息流；仅在已登录时调用。',
@@ -207,6 +222,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     return this.#storeFeeds(result.feeds)
   }
 
+  /** 按关键词和筛选项搜索笔记，并把结果登记为后续可选择的候选。 */
   @Tool({
     name: 'xhs-search',
     description: '按关键词搜索小红书笔记，并把返回的笔记登记为可展示候选；仅在已登录时调用。',
@@ -244,6 +260,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     return this.#storeFeeds(result.feeds)
   }
 
+  /** 读取候选笔记详情，合并列表摘要与详情页正文、图片和评论。 */
   @Tool({
     name: 'xhs-detail',
     description:
@@ -257,6 +274,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     const { feedId } = parameters as { feedId: string }
     const candidate = this.workingState.candidateNotes[feedId]
     if (!candidate?.xsecToken) {
+      // 只允许读取真实候选，防止模型编造 feedId 或安全令牌。
       throw new Error('Unknown candidate feedId. Call xhs-search or xhs-list first.')
     }
 
@@ -267,6 +285,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
       }),
     )
     const updated = mergeDetail(candidate, detail)
+    // 详情更新不能丢失列表阶段已有的互动数据和候选身份。
     this.workingState.candidateNotes[feedId] = updated
     this.#storeDetailImages(updated)
     this.#onWorkingStateChanged()
@@ -285,6 +304,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
+  /** 读取候选笔记作者主页，并把主页笔记继续纳入候选池。 */
   @Tool({
     name: 'xhs-profile',
     description: '读取一条候选笔记作者的主页；参数是此前搜索或首页列表得到的 feedId。',
@@ -308,6 +328,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     return this.#storeProfile(profile)
   }
 
+  /** 读取当前登录账号主页，并把主页笔记纳入候选池。 */
   @Tool({
     name: 'xhs-me',
     description: '读取当前已登录小红书账户的主页信息。',
@@ -318,6 +339,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     return this.#storeProfile(profile)
   }
 
+  /** 按候选 ID 更新右侧精选结果，拒绝模型生成的未知 ID。 */
   @Tool({
     name: 'update-results',
     description:
@@ -338,12 +360,14 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
       validateIds(update.images.ids, this.workingState.candidateImages, 'image')
       next.imageIds = applySelectionUpdate(next.imageIds, update.images.mode, update.images.ids)
     }
+    // 只有全部 ID 校验通过后才提交选择结果，避免半更新。
     this.workingState.selectedResults.noteIds = next.noteIds
     this.workingState.selectedResults.imageIds = next.imageIds
     this.#onWorkingStateChanged()
     return this.#selectedResultSummary()
   }
 
+  /** 返回当前右侧精选结果的轻量摘要，供 Agent 规划后续动作。 */
   @Tool({
     name: 'get-results',
     description: '读取当前工作台右侧已经选择展示的笔记和图片。',
@@ -352,6 +376,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     return this.#selectedResultSummary()
   }
 
+  /** 订阅 Agent framework 的工具和模型事件，并转换成工作台时间线。 */
   #wireEvents(): void {
     for (const tool of this.tools) {
       this.onBeforeToolCall(tool.name, () => {
@@ -384,11 +409,13 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     this.onModelResponse((messages) => {
       const markdown = messages.flatMap(readAssistantText).join('\n\n').trim()
       if (markdown) {
+        // 模型自然语言响应作为 assistant markdown 展示，工具事件另走系统消息。
         this.#emitEvent({ role: 'assistant', markdown, status: 'done' })
       }
     })
   }
 
+  /** 数据读取工具统一要求已登录，否则提示模型先走扫码流程。 */
   async #assertLoggedIn(): Promise<void> {
     const status = await this.#callXhs(() => this.#xhsTool.status())
     if (!status.is_logged_in) {
@@ -396,6 +423,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
+  /** 包装所有小红书工具调用，确保成功或失败后都尝试持久化最新 cookie。 */
   async #callXhs<T>(action: () => Promise<T>): Promise<T> {
     try {
       return await action()
@@ -404,6 +432,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
+  /** 将列表或搜索返回的 feed 写入候选池，并返回给模型可引用的轻量摘要。 */
   #storeFeeds(feeds: Feed[]): Record<string, unknown> {
     const stored = feeds.slice(0, this.#maxNotes).flatMap((feed) => {
       const candidate = candidateFromFeed(feed)
@@ -418,6 +447,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     return { count: stored.length, notes: stored }
   }
 
+  /** 将用户主页响应中的资料和笔记统一整理为工具返回值。 */
   #storeProfile(profile: UserProfileResponse): Record<string, unknown> {
     const stored = this.#storeFeeds(profile.feeds)
     return {
@@ -427,6 +457,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
+  /** 为详情页正文图片生成稳定候选图片 ID。 */
   #storeDetailImages(note: CandidateNote): void {
     note.images.forEach((url, index) => {
       const id = detailImageId(note.id, index)
@@ -434,6 +465,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     })
   }
 
+  /** 返回右侧已选结果摘要，缺失候选会以 undefined 暴露给模型自查。 */
   #selectedResultSummary(): Record<string, unknown> {
     return {
       notes: this.workingState.selectedResults.noteIds.map((id) =>
@@ -446,6 +478,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
+  /** 更新最近一次二维码事件状态，终态后释放引用避免误 patch 旧事件。 */
   #patchLatestLoginQr(status: XhsLoginQrCode['status']): void {
     const event = this.#latestLoginQrEvent
     if (!event?.xhsLoginQr) return
@@ -472,6 +505,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
     }
   }
 
+  /** 为当前任务补齐事件元信息并发送给 workspace。 */
   #emitEvent(event: Omit<TaskEvent, 'eventId' | 'taskId' | 'timestamp'>): TaskEvent {
     const taskEvent = {
       ...event,
@@ -484,6 +518,7 @@ export class XiaohongshuAgent extends Agent<OpenAIChatProtocol> {
   }
 }
 
+/** 创建没有候选和精选结果的任务工作状态。 */
 export function createEmptyWorkingState(): AgentWorkingState {
   return {
     candidateNotes: {},
@@ -492,10 +527,12 @@ export function createEmptyWorkingState(): AgentWorkingState {
   }
 }
 
+/** 克隆工作状态，隔离运行中修改和已提交历史。 */
 export function cloneWorkingState(state: AgentWorkingState): AgentWorkingState {
   return structuredClone(state)
 }
 
+/** 将当前选中的候选笔记转换为渲染层公开模型。 */
 export function selectedNotes(state: AgentWorkingState): XhsNote[] {
   return state.selectedResults.noteIds.flatMap((id) => {
     const note = state.candidateNotes[id]
@@ -503,6 +540,7 @@ export function selectedNotes(state: AgentWorkingState): XhsNote[] {
   })
 }
 
+/** 将当前选中的候选图片转换为渲染层公开模型。 */
 export function selectedImages(state: AgentWorkingState): WorkImage[] {
   return state.selectedResults.imageIds.flatMap((id) => {
     const image = state.candidateImages[id]
@@ -510,6 +548,7 @@ export function selectedImages(state: AgentWorkingState): WorkImage[] {
   })
 }
 
+/** 从小红书信息流记录中提取可继续读取详情的候选笔记。 */
 function candidateFromFeed(feed: Feed): CandidateNote | undefined {
   if (!feed.id || !feed.xsecToken) return undefined
   const card = feed.noteCard
@@ -532,6 +571,7 @@ function candidateFromFeed(feed: Feed): CandidateNote | undefined {
   }
 }
 
+/** 合并列表阶段重复出现的候选；已有详情时保留正文、图片和评论。 */
 export function mergeCandidateSummary(existing: CandidateNote | undefined, incoming: CandidateNote): CandidateNote {
   if (!existing?.detailLoaded) return incoming
   return {
@@ -543,6 +583,7 @@ export function mergeCandidateSummary(existing: CandidateNote | undefined, incom
   }
 }
 
+/** 将详情页响应合并回候选笔记，补齐正文图片和评论摘录。 */
 function mergeDetail(candidate: CandidateNote, response: FeedDetailResponse): CandidateNote {
   const note = response.data.note
   return {
@@ -562,6 +603,7 @@ function mergeDetail(candidate: CandidateNote, response: FeedDetailResponse): Ca
   }
 }
 
+/** 将页面原始评论节点归一化为工作台展示结构。 */
 function commentFromRaw(comment: { content?: string; userInfo?: { nickname?: string; nickName?: string } }): XhsComment {
   return {
     user: comment.userInfo?.nickname ?? comment.userInfo?.nickName ?? '用户',
@@ -569,15 +611,18 @@ function commentFromRaw(comment: { content?: string; userInfo?: { nickname?: str
   }
 }
 
+/** 将候选笔记封面注册为可被右侧结果区选择的图片。 */
 function coverCandidate(note: CandidateNote): CandidateImage | undefined {
   if (!note.cover) return undefined
   return { id: `${note.id}:cover`, url: note.cover, alt: note.title, feedId: note.id }
 }
 
+/** 为详情页正文图片生成与 feedId 绑定的稳定 ID。 */
 function detailImageId(feedId: string, index: number): string {
   return `${feedId}:image:${index}`
 }
 
+/** 生成返回给模型的候选笔记摘要，避免把完整正文和图片列表塞回上下文。 */
 function noteSummary(note: CandidateNote | undefined): Record<string, unknown> | undefined {
   if (!note) return undefined
   return {
@@ -592,6 +637,7 @@ function noteSummary(note: CandidateNote | undefined): Record<string, unknown> |
   }
 }
 
+/** 去除内部令牌字段，得到渲染层可展示的公开笔记。 */
 function toPublicNote(note: CandidateNote): XhsNote {
   return {
     id: note.id,
@@ -609,11 +655,13 @@ function toPublicNote(note: CandidateNote): XhsNote {
   }
 }
 
+/** 校验模型选择的 ID 均来自已知候选池。 */
 function validateIds<T>(ids: string[], candidates: Record<string, T>, kind: string): void {
   const unknown = ids.find((id) => candidates[id] === undefined)
   if (unknown) throw new Error(`Unknown ${kind} candidate id: ${unknown}`)
 }
 
+/** 按 append/remove/replace 语义更新精选结果，并自动去重。 */
 function applySelectionUpdate(current: string[], mode: 'append' | 'remove' | 'replace', ids: string[]): string[] {
   if (mode === 'replace') return [...new Set(ids)]
   if (mode === 'remove') {
@@ -623,6 +671,7 @@ function applySelectionUpdate(current: string[], mode: 'append' | 'remove' | 're
   return [...new Set([...current, ...ids])]
 }
 
+/** 解析小红书页面中的中文互动数字，例如 `1.2万`。 */
 function parseMetric(value?: string): number {
   if (!value) return 0
   const normalized = value.replace(/,/g, '').trim()
@@ -631,12 +680,14 @@ function parseMetric(value?: string): number {
   return Number.isFinite(numeric) ? Math.round(numeric * multiplier) : 0
 }
 
+/** 从 Agent framework 的 assistant 消息结构中抽取可展示文本。 */
 function readAssistantText(message: OpenAIChatContext): string[] {
   if (message.role !== 'assistant' || !message.content) return []
   if (typeof message.content === 'string') return [message.content]
   return message.content.flatMap((part) => (part.type === 'text' ? [part.text] : []))
 }
 
+/** 生成工作台时间线使用的本地时间。 */
 function formatTimestamp(): string {
   return new Date().toLocaleTimeString('zh-CN', {
     hour: '2-digit',
@@ -645,6 +696,7 @@ function formatTimestamp(): string {
   })
 }
 
+/** 将未知异常转换为工具失败消息中的文本。 */
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }

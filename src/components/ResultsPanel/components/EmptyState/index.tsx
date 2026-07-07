@@ -6,6 +6,7 @@ interface EmptyStateProps {
   text: string
 }
 
+/** 结果列表为空时的占位状态，避免各 tab 重复编写相同结构。 */
 export function EmptyState({ icon, text }: EmptyStateProps) {
   return (
     <div className={styles.emptyState}>

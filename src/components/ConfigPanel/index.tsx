@@ -6,6 +6,7 @@ import { updateConfig } from './helper'
 import type { ConfigPanelProps } from '@/types/components'
 import styles from './style.module.css'
 
+/** 展示 Agent 连接配置和采集参数，并在任务运行期间尊重配置锁定状态。 */
 export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSave, onToggle }: ConfigPanelProps) {
   return (
     <aside

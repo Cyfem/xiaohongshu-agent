@@ -7,6 +7,7 @@ import { TabTrigger } from './components/TabTrigger'
 import type { ResultsPanelProps } from '@/types/components'
 import styles from './style.module.css'
 
+/** 展示 Agent 选中的笔记和图片结果，点击后交由页面级弹窗处理详情或预览。 */
 export function ResultsPanel({ notes, images, onNoteClick, onImageClick }: ResultsPanelProps) {
   return (
     <aside className={styles.resultsPanel}>

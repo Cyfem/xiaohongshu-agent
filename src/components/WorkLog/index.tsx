@@ -5,6 +5,7 @@ import { useWorkLogComposer } from './hooks'
 import type { WorkLogProps } from '@/types/components'
 import styles from './style.module.css'
 
+/** 展示工作台消息时间线和任务输入框，发送流程由本地 composer hook 管理。 */
 export function WorkLog({ messages, running, onImageClick, onNoteClick, onSend }: WorkLogProps) {
   const { input, messagesEndRef, sending, setInput, submit, textareaRef } = useWorkLogComposer(messages, onSend)
 
@@ -47,6 +48,7 @@ export function WorkLog({ messages, running, onImageClick, onNoteClick, onSend }
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault()
+                  // Enter 发送、Shift + Enter 换行，保持聊天输入的常见交互。
                   void submit()
                 }
               }}

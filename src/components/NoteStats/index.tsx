@@ -2,6 +2,7 @@ import { Bookmark, Heart, MessageCircle } from 'lucide-react'
 import type { NoteStatsProps } from '@/types/components'
 import styles from './style.module.css'
 
+/** 统一展示笔记点赞、评论和收藏指标。 */
 export function NoteStats({ note }: NoteStatsProps) {
   return (
     <div className={styles.noteStats}>
