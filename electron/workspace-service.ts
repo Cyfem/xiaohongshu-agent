@@ -226,7 +226,7 @@ export class WorkspaceService {
     try {
       const config = this.#materializeConfig(request)
       if (!config.apiKey.trim()) {
-        throw new Error('当前任务没有可用的方舟 API Key，请在空闲后重新配置并发送任务。')
+        throw new Error('当前任务没有可用的 API Key，请在空闲后重新配置并发送任务。')
       }
 
       const model = new OpenAIChatModel({

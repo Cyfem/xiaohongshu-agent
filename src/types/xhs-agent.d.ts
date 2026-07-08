@@ -2,7 +2,7 @@
 export interface AgentConfig {
   /** OpenAI 兼容接口密钥，主进程保存时会优先走 safeStorage。 */
   apiKey: string
-  /** 方舟 Coding Plan 或其他 OpenAI 兼容服务的基础地址。 */
+  /** OpenAI 兼容服务的基础地址。 */
   baseUrl: string
   /** Agent framework 调用的模型名称。 */
   model: string

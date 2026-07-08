@@ -35,7 +35,7 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
 
       {collapsed ? (
         <div className={styles.collapsedActions}>
-          <button className={styles.iconButton} aria-label="方舟 Coding Plan 配置">
+          <button className={styles.iconButton} aria-label="OpenAI 兼容协议配置">
             <KeyRound className={styles.icon} />
           </button>
           <button className={styles.iconButton} aria-label="爬虫参数">
@@ -47,14 +47,14 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
           <section className={styles.section}>
             <div className={styles.sectionTitle}>
               <KeyRound className={styles.sectionIcon} />
-              方舟 Coding Plan 配置
+              OpenAI 兼容协议配置
             </div>
             <Field label="API Key">
               <input
                 className={styles.fieldControl}
                 type="password"
                 value={config.apiKey}
-                placeholder="方舟 API Key"
+                placeholder="OpenAI 兼容协议 API Key"
                 disabled={locked}
                 onChange={(event) => onChange(updateConfig(config, { apiKey: event.target.value }))}
               />
@@ -72,11 +72,11 @@ export function ConfigPanel({ collapsed, config, saving, locked, onChange, onSav
               <input
                 className={styles.fieldControl}
                 value={config.model}
-                placeholder="doubao-seed-2-0-pro-260215"
+                placeholder="doubao-seed-2-0-pro"
                 disabled={locked}
                 onChange={(event) => onChange(updateConfig(config, { model: event.target.value }))}
               />
-              <p className={styles.hint}>默认：Doubao Seed Pro 2.0 · Coding Plan</p>
+              <p className={styles.hint}>默认：doubao-seed-2-0-pro</p>
             </Field>
             <Field label={`Temperature ${config.temperature.toFixed(1)}`}>
               <Slider.Root

@@ -4,7 +4,7 @@ import type { AgentConfig, WorkspaceState } from '../types/xhs-agent'
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   apiKey: '',
   baseUrl: 'https://ark.cn-beijing.volces.com/api/coding/v3',
-  model: 'doubao-seed-2-0-pro-260215',
+  model: 'doubao-seed-2-0-pro',
   temperature: 0.7,
   maxNotes: 20,
   systemPrompt:

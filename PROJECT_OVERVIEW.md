@@ -2,13 +2,13 @@
 
 ## 仓库概况
 
-`xiaohongshu-agent` 是一个单项目仓库，提供 Electron + React + TypeScript 桌面应用。应用面向小红书内容分析场景：用户在桌面工作台输入分析需求后，Electron 主进程运行方舟 Coding Plan Chat Agent，通过真实小红书读取工具检索笔记、读取详情并维护右侧精选笔记和图片结果。
+`xiaohongshu-agent` 是一个单项目仓库，提供 Electron + React + TypeScript 桌面应用。应用面向小红书内容分析场景：用户在桌面工作台输入分析需求后，Electron 主进程运行 OpenAI 兼容 Chat Agent，通过真实小红书读取工具检索笔记、读取详情并维护右侧精选笔记和图片结果。
 
 总体技术构成：
 
 - 渲染层：Vite、React 18、TypeScript、CSS Modules + 原生 CSS nesting、Radix UI、lucide-react。
 - 桌面层：Electron 30、`vite-plugin-electron/simple`、Electron `safeStorage`。
-- Agent 层：`@ruixutong.manee/agent-framework`、OpenAI 兼容 Chat Model，默认接入方舟 Coding Plan endpoint。
+- Agent 层：`@ruixutong.manee/agent-framework`、OpenAI 兼容 Chat Model，默认使用 `https://ark.cn-beijing.volces.com/api/coding/v3` 与 `doubao-seed-2-0-pro`。
 - 小红书工具层：Playwright 驱动的小红书登录、搜索、列表、详情和主页读取工具。
 - 测试层：Vitest，覆盖 workspace 安全持久化、Agent 状态合并和 XHS SDK。
 
@@ -112,5 +112,5 @@ npm run preview
 - 运行命令、构建流程、测试命令或依赖变化。
 - React 目录结构、共享类型位置、Electron 入口或 IPC 契约变化。
 - `XhsAgentApi`、`WorkspaceState`、任务队列、配置锁定、持久化格式变化。
-- 小红书工具能力、方舟 Agent 参数、外部服务接入方式变化。
+- 小红书工具能力、Agent 参数、外部服务接入方式变化。
 - 新增独立子项目、迁移仓库结构或引入新的发布边界。
